@@ -1040,6 +1040,8 @@ const App: React.FC = () => {
                                         onPriceUpdate={(p) => { setCurrentPrice(p); updateSignalPrice(activeTab.symbol, p); }}
                                         splitView={chartSplitView}
                                         liquidations={showLiquidations ? getEventsForSymbol(activeTab.symbol) : []}
+                                        openTrades={openTrades}
+                                        closedTrades={closedTrades}
                                     />
                                 )}
                             </div>
