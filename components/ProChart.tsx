@@ -22,6 +22,7 @@ import {
     calculateStochasticRSI, calculateOBV,
 } from '../utils/indicators';
 import { Signal, TradeResult } from '../utils/signals';
+import { TrackedTrade } from '../hooks/useTrackedTrades';
 
 // ─── Tipos ───────────────────────────────────────────────────────────────────
 
@@ -36,6 +37,8 @@ interface ChartProps {
     backtestTrades?: TradeResult[];
     splitView?: boolean;
     liquidations?: LiquidationEvent[]; // overlay de liquidações
+    openTrades?: TrackedTrade[];
+    closedTrades?: TrackedTrade[];
 }
 
 /** Tamanhos em % real do container (não pesos normalizados). */
@@ -203,6 +206,7 @@ const ProChart: React.FC<ChartProps> = ({
     onSignalsUpdate, onPriceUpdate,
     backtestTrades, splitView = false,
     liquidations = [],
+    openTrades = [], closedTrades = [],
 }) => {
     const containerRef = useRef<HTMLDivElement>(null);
     const canvasRef    = useRef<HTMLDivElement>(null);
@@ -383,11 +387,67 @@ const ProChart: React.FC<ChartProps> = ({
                     },
                 });
             });
+            
+            // Markers para openTrades e closedTrades
+            const symbolTrades = [...openTrades, ...closedTrades].filter(t => t.symbol === symbol);
+            symbolTrades.forEach(t => {
+                const ci = dates.findIndex(d => new Date(d).getTime() === t.entryTime);
+                if (ci >= 0) {
+                    marks.push({
+                        coord: [ci, t.entryPrice],
+                        symbol: t.type === 'BUY' ? 'arrow' : 'arrow',
+                        symbolRotate: t.type === 'BUY' ? 0 : 180,
+                        symbolSize: 16,
+                        itemStyle: { color: t.type === 'BUY' ? C.UP : C.DOWN },
+                        label: { show: false },
+                    });
+                }
+                if ((t.status === 'WIN' || t.status === 'LOSS' || t.status === 'MANUAL_CLOSE') && t.exitTime && t.exitPrice) {
+                    const exitCi = dates.findIndex(d => new Date(d).getTime() === t.exitTime);
+                    if (exitCi >= 0) {
+                        const isProfit = t.pnlPercent > 0;
+                        marks.push({
+                            coord: [exitCi, t.exitPrice],
+                            symbol: isProfit ? 'circle' : 'rect',
+                            symbolSize: 12,
+                            itemStyle: { color: isProfit ? '#089981' : '#F23645' },
+                            label: { show: false },
+                        });
+                    }
+                }
+            });
+
+            // MarkLines para Entry, SL, TP (openTrades)
+            const markLines: any[] = [];
+            const activeTrades = openTrades.filter(t => t.symbol === symbol && t.status === 'OPEN');
+            activeTrades.forEach(t => {
+                markLines.push({
+                    yAxis: t.entryPrice,
+                    lineStyle: { type: 'dashed', color: 'rgba(209, 212, 220, 0.9)', width: 2 },
+                    label: { formatter: `${t.type} ENTRY`, position: 'insideEndTop', color: '#FFF' }
+                });
+                if (t.sl) {
+                    markLines.push({
+                        yAxis: t.sl,
+                        lineStyle: { type: 'dashed', color: 'rgba(242, 54, 69, 0.9)', width: 2 },
+                        label: { formatter: 'SL', position: 'insideEndTop', color: '#F23645' }
+                    });
+                }
+                if (t.tp) {
+                    markLines.push({
+                        yAxis: t.tp,
+                        lineStyle: { type: 'dashed', color: 'rgba(8, 153, 129, 0.9)', width: 2 },
+                        label: { formatter: 'TP', position: 'insideEndTop', color: '#089981' }
+                    });
+                }
+            });
+
             series.push({
                 name: 'Candle', type: 'candlestick',
                 data: kline, xAxisIndex: ai, yAxisIndex: ai,
                 itemStyle: { color: C.UP, color0: C.DOWN, borderColor: C.UP, borderColor0: C.DOWN },
                 markPoint: { data: marks },
+                markLine: { data: markLines, symbol: ['none', 'none'], animation: false },
             });
             if (visibleIndicators.has('BB') && ind.bb) {
                 [
@@ -532,7 +592,7 @@ const ProChart: React.FC<ChartProps> = ({
         }
 
         return { grids, xAxes, yAxes, series, handles, labels };
-    }, [data, ind, visibleIndicators, activeInds, sizes, splitView, backtestTrades, symbol]);
+    }, [data, ind, visibleIndicators, activeInds, sizes, splitView, backtestTrades, symbol, openTrades, closedTrades, liquidations]);
 
     // ── 5. Renderizar ECharts ────────────────────────────────────────────────
     // IMPORTANTE: separar atualização de dados vs layout para preservar zoom.

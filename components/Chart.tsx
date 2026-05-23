@@ -48,11 +48,11 @@ interface ChartProps {
     splitView?: boolean;
 }
 
-// Cores das linhas de trade — sutis: tracejadas, opacidade reduzida
+// Cores das linhas de trade — mais visíveis
 const TRADE_LINE_COLORS = {
-    entry: { color: 'rgba(209, 212, 220, 0.55)', lineStyle: 2 as const, lineWidth: 1 as const },
-    sl:    { color: 'rgba(242, 54, 69, 0.65)',   lineStyle: 2 as const, lineWidth: 1 as const },
-    tp:    { color: 'rgba(8, 153, 129, 0.65)',   lineStyle: 2 as const, lineWidth: 1 as const },
+    entry: { color: 'rgba(209, 212, 220, 0.9)', lineStyle: 2 as const, lineWidth: 2 as const },
+    sl:    { color: 'rgba(242, 54, 69, 0.9)',   lineStyle: 2 as const, lineWidth: 2 as const },
+    tp:    { color: 'rgba(8, 153, 129, 0.9)',   lineStyle: 2 as const, lineWidth: 2 as const },
 };
 
 // CONFIGURABLE DEFAULT HEIGHT FOR PANES
