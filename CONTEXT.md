@@ -21,7 +21,7 @@ App.tsx (orquestrador principal)
 ## 2. MAPA DE HOOKS
 
 | Hook | Responsabilidade | Deps externas |
-|------|-----------------|--------------|
+|------|-----------------|--------------| 
 | `useWatchlist` | Lista de pares + filtros + tendência | Binance REST 24h |
 | `useScanner` | Varredura multi-TF de sinais (Web Workers futuro) | `useBacktest`, `useAlerts` |
 | `useMarketData` | Fear & Greed, indicadores do ativo ativo | CoinGecko |
@@ -32,6 +32,7 @@ App.tsx (orquestrador principal)
 | `useLongHistory` | Fetch paginado de dados históricos longos | Binance REST paginado |
 | `useSignalDatabase` | Loop de Lapidação: log → outcome → performance | `idbCache` |
 | `useLocalStorage` | Persistência de settings | localStorage |
+| `useMacroContext` | Dominância BTC + TVL DeFi Llama + regime global | CoinGecko /global, DeFi Llama /v2/historicalChainTvl |
 
 ---
 
@@ -50,7 +51,7 @@ App.tsx (orquestrador principal)
 ## 4. MAPA DE SERVICES
 
 | Arquivo | Endpoints | TTL cache |
-|---------|-----------|-----------|
+|---------|-----------|-----------| 
 | `binanceService.ts` | Spot REST: klines, 24h ticker, orderbook | 5 min |
 | `futuresService.ts` | Futures REST: funding, OI, L/S ratio, taker ratio, liquidações WS | 10 min |
 | `idbCache.ts` | IndexedDB multi-store: candles (5m), dna (24h), signals (∞), macro (10m) | — |
@@ -155,7 +156,48 @@ BacktestPanel.tsx e CoinIntelPanel.tsx exibem histórico
 
 ---
 
-## 9. PENDING — PRÓXIMAS IMPLEMENTAÇÕES PRIORIZADAS
+## 9. MACRO CONTEXT (useMacroContext)
+
+Hook autônomo que fornece contexto macro global para enriquecer sinais do scanner.
+
+### Fontes de dados
+| Dado | Endpoint | Frequência |
+|------|----------|-----------|
+| Dominância BTC (%) | `https://api.coingecko.com/api/v3/global` | A cada 10min |
+| TVL Total DeFi | `https://api.llama.fi/v2/historicalChainTvl` | A cada 10min |
+
+### Regimes calculados
+| Regime | Condição | Score |
+|--------|----------|-------|
+| `STRONG_BULL` | BTC dom caindo + TVL crescendo forte | 75-100 |
+| `BULL` | BTC dom estável/caindo + TVL positivo | 58-74 |
+| `NEUTRAL` | Sem tendência clara | 42-57 |
+| `BEAR` | BTC dom subindo + TVL negativo | 25-41 |
+| `CRASH` | BTC dom disparando + TVL despencando | 0-24 |
+
+### Como usar no App.tsx
+```typescript
+import { useMacroContext } from './hooks/useMacroContext';
+import MacroContextBadge from './components/MacroContextBadge';
+
+// No componente:
+const macro = useMacroContext();
+
+// Na sidebar (acima do Fear & Greed):
+<MacroContextBadge macro={macro} />
+
+// Badge compacto na toolbar:
+<MacroContextBadge macro={macro} compact />
+```
+
+### Cache
+- Armazenado no IndexedDB store `macro` com key `macro_context_v1`
+- TTL: 10 minutos (mesmo que `idb.macro`)
+- Fallback gracioso: se ambas as APIs falharem, mantém último estado cacheado
+
+---
+
+## 10. PENDING — PRÓXIMAS IMPLEMENTAÇÕES PRIORIZADAS
 
 ### P0 — Crítico (impacta qualidade dos sinais)
 - [x] `useTrackedTrades`: WS onmessage unificado — elimina cálculo duplo de PnL e side-effects dentro do setState
@@ -170,17 +212,18 @@ BacktestPanel.tsx e CoinIntelPanel.tsx exibem histórico
 ### P2 — Média prioridade
 - [x] `useFuturesData` hook reativo: polling a cada 5min de funding/OI para watchlist (hooks/useFuturesData.ts)
 - [x] Stream de liquidações no gráfico: `useLiquidations` + overlay no ProChart (botão LIQ na toolbar)
-- [ ] Macro context: dominância BTC + TVL DeFi Llama → sinal de regime global
+- [x] **Macro context**: `useMacroContext` — dominância BTC (CoinGecko) + TVL DeFi (DeFi Llama) → regime global STRONG_BULL/BULL/NEUTRAL/BEAR/CRASH com score 0-100. Componente `MacroContextBadge` para exibição na sidebar e toolbar.
 
 ### P3 — Futura (Agentes Python)
 - [ ] **Signal Validator Agent**: modelo ML que classifica qualidade de sinais em tempo real
 - [ ] **Regime Detector Agent**: identifica mercado (TRENDING/RANGING/HIGH_VOL/CRASH) com ML
 - [ ] **Portfolio Guard Agent**: monitora correlação entre posições abertas, alerta concentração
 - [ ] WebSocket bridge: Python agents ↔ frontend via ws://localhost:8765
+- [ ] **Integrar `macro.regime` no score do scanner**: sinal BUY em regime BEAR recebe penalidade de -15pts; sinal em STRONG_BULL recebe bônus de +10pts
 
 ---
 
-## 10. REGRAS DE ENGENHARIA
+## 11. REGRAS DE ENGENHARIA
 
 ### React 19 + TypeScript 5.8
 - `key` prop NÃO pode ser passada para componentes customizados → usar `<React.Fragment key={...}><Comp /></React.Fragment>`
@@ -189,7 +232,8 @@ BacktestPanel.tsx e CoinIntelPanel.tsx exibem histórico
 ### API Limits
 - Binance spot REST: 1200 req/min (peso). Usar cache IndexedDB agressivamente.
 - Binance futures REST: mesmo limite. `fetchFuturesSnapshot` usa `Promise.allSettled` para não travar.
-- CoinGecko free tier: 10-30 req/min. Usar apenas no `buildDNA` (24h cache).
+- CoinGecko free tier: 10-30 req/min. Usar apenas no `buildDNA` (24h cache) e `useMacroContext` (10min cache).
+- DeFi Llama: sem rate limit documentado. Usar TTL 10min para não abusar.
 - Paginação histórica: BATCH_SIZE=1000, sleep 300ms entre batches.
 
 ### IndexedDB — Stores e TTLs
@@ -197,7 +241,7 @@ BacktestPanel.tsx e CoinIntelPanel.tsx exibem histórico
 idb.candles  → TTL 5min   (dados de chart ativos)
 idb.dna      → TTL 24h    (perfis CoinDNA + histórico longo)
 idb.signals  → TTL ∞      (Loop de Lapidação, nunca expira)
-idb.macro    → TTL 10min  (funding/OI, Fear&Greed)
+idb.macro    → TTL 10min  (funding/OI, Fear&Greed, MacroContext)
 ```
 
 ### Performance
@@ -208,7 +252,7 @@ idb.macro    → TTL 10min  (funding/OI, Fear&Greed)
 
 ---
 
-## 11. CONTEXTO DE AGENTES (Roadmap)
+## 12. CONTEXTO DE AGENTES (Roadmap)
 
 ### Arquitetura Alvo
 
@@ -216,6 +260,7 @@ idb.macro    → TTL 10min  (funding/OI, Fear&Greed)
 ┌─────────────────────────────────────────────────┐
 │                  Frontend React                  │
 │  Scanner → Signal DB → Trade Monitor → Charts   │
+│  useMacroContext → regime global em tempo real   │
 └──────────────┬──────────────────────────────────┘
                │ WebSocket ws://localhost:8765
 ┌──────────────▼──────────────────────────────────┐
@@ -233,15 +278,15 @@ idb.macro    → TTL 10min  (funding/OI, Fear&Greed)
 ```
 
 ### Signal Validator Agent
-- Input: símbolo, TF, estratégia, contexto (funding, OI, regime, Fear&Greed)
+- Input: símbolo, TF, estratégia, contexto (funding, OI, regime, Fear&Greed, **macro.regime**)
 - Output: score de qualidade 0-100 + reasoning
 - Modelo: Random Forest ou LightGBM treinado no histórico do Signal DB
 - Treino: a cada 100 novos sinais resolvidos
 
 ### Regime Detector Agent
-- Input: candles 1d dos últimos 90d + VIX crypto (via dominância BTC)
+- Input: candles 1d dos últimos 90d + VIX crypto (via dominância BTC) + **useMacroContext.regimeScore**
 - Output: STRONG_TREND / WEAK_TREND / RANGING / HIGH_VOL / CRASH
-- Lógica atual (frontend): ADX + ATR percentil (ver `riskEngine.detectRegime`)
+- Lógica atual (frontend): ADX + ATR percentil (ver `riskEngine.detectRegime`) + **macro.regime**
 - Lógica futura: Hidden Markov Model ou k-means nos retornos diários
 
 ### Portfolio Guard Agent
@@ -251,7 +296,7 @@ idb.macro    → TTL 10min  (funding/OI, Fear&Greed)
 
 ---
 
-## 12. GLOSSÁRIO RÁPIDO
+## 13. GLOSSÁRIO RÁPIDO
 
 | Termo | Significado |
 |-------|-------------|
@@ -270,3 +315,6 @@ idb.macro    → TTL 10min  (funding/OI, Fear&Greed)
 | Divergência | Preço e indicador apontam direções opostas = sinal de reversão |
 | DNA | Perfil completo de comportamento histórico de uma moeda |
 | Lapidação | Loop de refinamento contínuo: log → outcome → aprendizado |
+| BTC Dominance | % do market cap total que pertence ao Bitcoin — proxy de risk-off/on |
+| DeFi TVL | Total Value Locked em protocolos DeFi — proxy de apetite por risco em cripto |
+| Global Regime | Estado macro do mercado cripto: STRONG_BULL → BULL → NEUTRAL → BEAR → CRASH |
