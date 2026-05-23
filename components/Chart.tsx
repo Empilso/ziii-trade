@@ -137,8 +137,8 @@ const Chart: React.FC<ChartProps> = ({
     const stochDRef = useRef<ISeriesApi<"Line"> | null>(null);
     const obvSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
 
-    // ── FIX #1: Refs para drawingTool e drawStart para usar no chart click handler
-    // sem recriar o chart inteiro quando essas props mudam
+    // ── FIX #1: Refs para drawingTool/drawStart/data — lidos dentro dos handlers
+    // sem precisar de deps no useEffect do chart, evitando recriação do chart
     const drawingToolRef = useRef(drawingTool);
     const drawStartRef = useRef(drawStart);
     const onDrawingCompleteRef = useRef(onDrawingComplete);
@@ -148,14 +148,13 @@ const Chart: React.FC<ChartProps> = ({
     useEffect(() => { onDrawingCompleteRef.current = onDrawingComplete; }, [onDrawingComplete]);
     useEffect(() => { dataRef.current = data; }, [data]);
 
-    // ── FIX #2: Resize com refs — handleMouseMove não precisa de deps de state
+    // ── FIX #2: Resize handlers estáveis — usam refs para evitar stale closure
     const resizingRef = useRef<{ id: string | null, startY: number, startHeight: number }>({ id: null, startY: 0, startHeight: 0 });
     const mainChartHeightRef = useRef(mainChartHeight);
     const paneHeightsRef = useRef(paneHeights);
     useEffect(() => { mainChartHeightRef.current = mainChartHeight; }, [mainChartHeight]);
     useEffect(() => { paneHeightsRef.current = paneHeights; }, [paneHeights]);
 
-    // handleMouseMove estável — não recria a cada render
     const handleMouseMove = useCallback((e: MouseEvent) => {
         if (!resizingRef.current.id) return;
         const delta = resizingRef.current.id === 'MAIN'
@@ -170,7 +169,7 @@ const Chart: React.FC<ChartProps> = ({
             const id = resizingRef.current.id!;
             setPaneHeights(prev => ({ ...prev, [id]: newH }));
         }
-    }, []); // deps vazias — usa refs para evitar stale closure
+    }, []); // deps vazias — usa refs para ler valores atuais
 
     const handleMouseUp = useCallback(() => {
         resizingRef.current.id = null;
@@ -222,7 +221,7 @@ const Chart: React.FC<ChartProps> = ({
         };
     }, [data, volData, visibleIndicators]);
 
-    // ── 1. FETCH + WEBSOCKET ─────────────────────────────────────────────────────
+    // ── 1. FETCH + WEBSOCKET ───────────────────────────────────────────────────
     useEffect(() => {
         let connection: { close: () => void } | null = null;
         let cancelled = false;
@@ -256,9 +255,7 @@ const Chart: React.FC<ChartProps> = ({
                         const last = prev[prev.length - 1];
                         if (newCandle.time >= last.time) {
                             if (Math.abs(newCandle.time - last.time) < 1) {
-                                const copy = [...prev];
-                                copy[prev.length - 1] = newCandle;
-                                return copy;
+                                const copy = [...prev]; copy[prev.length - 1] = newCandle; return copy;
                             } else { return [...prev, newCandle]; }
                         }
                         return prev;
@@ -268,9 +265,7 @@ const Chart: React.FC<ChartProps> = ({
                         const last = prev[prev.length - 1];
                         if (newVolume.time >= last.time) {
                             if (Math.abs(newVolume.time - last.time) < 1) {
-                                const copy = [...prev];
-                                copy[prev.length - 1] = newVolume;
-                                return copy;
+                                const copy = [...prev]; copy[prev.length - 1] = newVolume; return copy;
                             } else { return [...prev, newVolume]; }
                         }
                         return prev;
@@ -284,10 +279,9 @@ const Chart: React.FC<ChartProps> = ({
         return () => { cancelled = true; if (connection) connection.close(); };
     }, [symbol, interval]);
 
-    // ── 2. CHART INIT — deps mínimas: só symbol (para reset) ─────────────────────
-    // FIX #3: Removido drawingTool e drawStart das deps — esses valores agora são
-    // lidos via refs dentro do handler, evitando que o chart seja destruído/recriado
-    // toda vez que o usuário clica ou troca de ferramenta de desenho.
+    // ── 2. CHART INIT — deps [] — só cria/destrói na montagem/desmontagem ──────
+    // FIX #3: drawingTool e drawStart REMOVIDOS das deps.
+    // Os valores são lidos via refs (drawingToolRef, drawStartRef) dentro do handler.
     useEffect(() => {
         if (!mainChartContainerRef.current) return;
 
@@ -329,7 +323,7 @@ const Chart: React.FC<ChartProps> = ({
         });
         resizeObserver.observe(mainChartContainerRef.current);
 
-        // Click handler usa REFS — não fecha sobre drawingTool/drawStart do render
+        // Click handler lê drawingTool/drawStart via REFS — não fecha sobre state
         chart.subscribeClick((param) => {
             if (!param.point || !param.time || !candleSeriesRef.current) return;
             const tool = drawingToolRef.current;
@@ -338,15 +332,12 @@ const Chart: React.FC<ChartProps> = ({
             if (tool === 'Trash' || tool === 'TRASH') {
                 fibLinesRef.current.forEach(l => candleSeriesRef.current?.removePriceLine(l));
                 fibLinesRef.current = [];
-                setRulerResult(null);
-                setDrawStart(null);
+                setRulerResult(null); setDrawStart(null);
                 onDrawingCompleteRef.current();
                 return;
             }
-            if (tool === 'NONE' || tool === 'Cursor') {
-                setRulerResult(null);
-                return;
-            }
+            if (tool === 'NONE' || tool === 'Cursor') { setRulerResult(null); return; }
+
             const price = candleSeriesRef.current.coordinateToPrice(param.point.y);
             if (!price) return;
 
@@ -393,9 +384,9 @@ const Chart: React.FC<ChartProps> = ({
             if (mainChartRef.current) { mainChartRef.current.remove(); mainChartRef.current = null; }
             candleSeriesRef.current = null;
         };
-    }, []); // ← DEPS VAZIAS: o chart só cria/destrói na montagem/desmontagem do componente
+    }, []); // ← DEPS VAZIAS: chart só cria/destrói na montagem/desmontagem
 
-    // ── TRADE MARKERS ────────────────────────────────────────────────────────────
+    // ── TRADE MARKERS ─────────────────────────────────────────────────────────
     useEffect(() => {
         const series = candleSeriesRef.current;
         if (!series || data.length === 0) return;
@@ -429,7 +420,7 @@ const Chart: React.FC<ChartProps> = ({
         }
     }, [openTrades, closedTrades, symbol, showTradeMarkers, data.length, seriesVersion]);
 
-    // ── TRADE PRICE LINES ────────────────────────────────────────────────────────
+    // ── TRADE PRICE LINES ─────────────────────────────────────────────────────
     useEffect(() => {
         const series = candleSeriesRef.current;
         if (!series) return;
@@ -458,7 +449,7 @@ const Chart: React.FC<ChartProps> = ({
         });
     }, [openTrades, symbol, seriesVersion]);
 
-    // ── DRAG SL/TP ───────────────────────────────────────────────────────────────
+    // ── DRAG SL/TP ────────────────────────────────────────────────────────────
     useEffect(() => {
         const container = mainChartContainerRef.current;
         if (!container) return;
@@ -589,8 +580,7 @@ const Chart: React.FC<ChartProps> = ({
             const charts = { RSI: rsiChartRef, ADX: adxChartRef, Didi: didiChartRef, TRIX: trixChartRef, STOCH: stochChartRef, OBV: obvChartRef };
             const containers = { RSI: rsiChartContainerRef, ADX: adxChartContainerRef, Didi: didiChartContainerRef, TRIX: trixChartContainerRef, STOCH: stochChartContainerRef, OBV: obvChartContainerRef };
             Object.keys(charts).forEach(id => {
-                const c = (charts as any)[id];
-                const ct = (containers as any)[id];
+                const c = (charts as any)[id]; const ct = (containers as any)[id];
                 if (c.current && ct.current) c.current.applyOptions({ width: ct.current.clientWidth });
             });
         };
@@ -598,7 +588,7 @@ const Chart: React.FC<ChartProps> = ({
         return () => window.removeEventListener('resize', handleResize);
     }, [visibleIndicators, paneHeights]);
 
-    // ── SYNC CROSSHAIR + SCROLL ──────────────────────────────────────────────────
+    // ── SYNC CROSSHAIR + SCROLL ────────────────────────────────────────────────
     useEffect(() => {
         const timer = setTimeout(() => {
             if (!mainChartRef.current) return;
@@ -611,10 +601,8 @@ const Chart: React.FC<ChartProps> = ({
                 { chart: stochChartRef.current!, series: stochKRef.current },
                 { chart: obvChartRef.current!,   series: obvSeriesRef.current },
             ].filter(s => s.chart !== null) as { chart: IChartApi; series: ISeriesApi<any> | null }[];
-
             const activeSubs = subMap.map(s => s.chart);
             const allCharts = [main, ...activeSubs];
-
             const handleMainScroll = (range: any) => {
                 if (!range) return;
                 activeSubs.forEach(sub => {
@@ -648,11 +636,9 @@ const Chart: React.FC<ChartProps> = ({
                 };
                 return { chart: sourceChart, handler };
             });
-
             main.timeScale().subscribeVisibleLogicalRangeChange(handleMainScroll);
             subScrollHandlers.forEach(({ sub, handler }) => sub.timeScale().subscribeVisibleLogicalRangeChange(handler));
             crosshairHandlers.forEach(({ chart, handler }) => chart.subscribeCrosshairMove(handler));
-
             (window as any).__chartCleanup = () => {
                 main.timeScale().unsubscribeVisibleLogicalRangeChange(handleMainScroll);
                 subScrollHandlers.forEach(({ sub, handler }) => sub.timeScale().unsubscribeVisibleLogicalRangeChange(handler));
@@ -665,7 +651,7 @@ const Chart: React.FC<ChartProps> = ({
         };
     }, [visibleIndicators, paneHeights]);
 
-    // ── DATA PROCESSING ──────────────────────────────────────────────────────────
+    // ── DATA PROCESSING ────────────────────────────────────────────────────────
     useEffect(() => {
         if (data.length === 0) return;
         if (candleSeriesRef.current) {
@@ -723,7 +709,7 @@ const Chart: React.FC<ChartProps> = ({
         }
     }, [data, volData, visibleIndicators, indicatorsData]);
 
-    // ── RENDER ───────────────────────────────────────────────────────────────────
+    // ── RENDER ─────────────────────────────────────────────────────────────────
     const renderPane = (id: string, title: string, ref: React.RefObject<HTMLDivElement | null>) => {
         if (!visibleIndicators.has(id)) return null;
         if (maximizedPane && maximizedPane !== id) return null;
