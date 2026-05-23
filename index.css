@@ -1,0 +1,365 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "Roboto", "Helvetica", "Arial", "sans-serif";
+  --font-mono: "JetBrains Mono", "monospace";
+
+  --color-tvBg: #0b0e11;
+  --color-tvPanel: #131722;
+  --color-tvBorder: #1e222d;
+  --color-tvGreen: #089981;
+  --color-tvRed: #f23645;
+  --color-tvText: #d1d4dc;
+  --color-tvTextMuted: #787b86;
+  --color-tvBlue: #2962ff;
+  --color-glass: rgba(19, 23, 34, 0.7);
+
+  --animate-pulse-slow: pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  --animate-spin-slow: spin 8s linear infinite;
+  --animate-fade-in: fadeIn 0.5s ease-out forwards;
+
+  @keyframes fadeIn {
+    0% { opacity: 0; transform: translateY(10px); }
+    100% { opacity: 1; transform: translateY(0); }
+  }
+}
+
+/* ============================================
+   888PEY - MOBILE RESPONSIVE STYLES
+   ============================================ */
+
+/* --- Mobile Menu Button --- */
+.mobile-menu-btn {
+    display: none;
+}
+
+/* --- Mobile Nav Overlay --- */
+.mobile-nav-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.8);
+    z-index: 100;
+    backdrop-filter: blur(4px);
+}
+
+.mobile-nav-overlay.active {
+    display: block;
+}
+
+/* --- Mobile Bottom Navigation --- */
+.mobile-bottom-nav {
+    display: none;
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    background: #1e222d;
+    border-top: 1px solid #2a2e39;
+    z-index: 50;
+    padding: env(safe-area-inset-bottom, 8px);
+}
+
+/* --- Touch-Friendly Buttons --- */
+.touch-btn {
+    min-height: 44px;
+    min-width: 44px;
+}
+
+/* --- Hide Scrollbar on Mobile (for swipe areas) --- */
+.no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+    display: none;
+}
+
+/* --- Custom Scrollbar for touch scroll --- */
+.custom-scrollbar {
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+    scrollbar-color: #2a2e39 transparent;
+}
+
+.custom-scrollbar::-webkit-scrollbar {
+    width: 4px;
+    height: 4px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb {
+    background: #2a2e39;
+    border-radius: 2px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: #C6FF00;
+}
+
+/* ============================================
+   MOBILE BREAKPOINT STYLES (< 768px)
+   ============================================ */
+@media (max-width: 767px) {
+
+    /* Show mobile menu button */
+    .mobile-menu-btn {
+        display: flex;
+    }
+
+    /* Show bottom nav */
+    .mobile-bottom-nav {
+        display: flex;
+    }
+
+    /* Adjust main content for bottom nav */
+    .main-content-mobile {
+        padding-bottom: 70px !important;
+    }
+
+    /* Hide desktop sidebar by default */
+    .desktop-sidebar {
+        display: none;
+    }
+
+    /* Show mobile sidebar when active */
+    .mobile-sidebar-active {
+        display: flex !important;
+        position: fixed !important;
+        right: 0 !important;
+        top: 0 !important;
+        bottom: 0 !important;
+        width: 85% !important;
+        max-width: 320px !important;
+        z-index: 101 !important;
+        animation: slideInRight 0.3s ease-out;
+    }
+
+    /* Hide left toolbar on mobile */
+    .left-toolbar {
+        display: none !important;
+    }
+
+    /* Full width chart on mobile */
+    .chart-container-mobile {
+        width: 100% !important;
+    }
+
+    /* Compact header on mobile */
+    .header-mobile {
+        padding: 8px !important;
+        gap: 4px !important;
+    }
+
+    /* Hide excess header items on mobile */
+    .hide-on-mobile {
+        display: none !important;
+    }
+
+    /* Show compact version on mobile */
+    .show-on-mobile {
+        display: flex !important;
+    }
+
+    /* Larger touch targets for buttons */
+    .btn-mobile {
+        min-height: 44px;
+        padding: 12px 16px !important;
+    }
+
+    /* Larger text inputs on mobile */
+    input,
+    select {
+        font-size: 16px !important;
+        /* Prevents zoom on iOS */
+    }
+
+    /* Quick Search Modal - Full screen on mobile */
+    .quick-search-modal-mobile {
+        width: 100% !important;
+        max-width: 100% !important;
+        height: 100vh !important;
+        border-radius: 0 !important;
+    }
+
+    /* Trade panel - Bottom sheet on mobile */
+    .trade-panel-mobile {
+        position: fixed !important;
+        bottom: 0 !important;
+        left: 0 !important;
+        right: 0 !important;
+        top: auto !important;
+        width: 100% !important;
+        max-height: 60vh !important;
+        border-radius: 16px 16px 0 0 !important;
+        animation: slideUp 0.3s ease-out;
+    }
+
+    /* Tabs - Scrollable on mobile */
+    .tabs-mobile {
+        overflow-x: auto !important;
+        flex-wrap: nowrap !important;
+    }
+
+    .tabs-mobile>* {
+        flex-shrink: 0 !important;
+    }
+
+    /* Scanner results - Cards layout on mobile */
+    .scanner-results-mobile {
+        display: grid !important;
+        grid-template-columns: 1fr !important;
+        gap: 8px !important;
+    }
+
+    /* Watchlist items - Larger on mobile */
+    .watchlist-item-mobile {
+        padding: 12px 16px !important;
+    }
+
+    /* Timer - Compact on mobile */
+    .timer-mobile {
+        font-size: 10px !important;
+    }
+
+    /* Exchange selector - Full width on mobile */
+    .exchange-selector-mobile {
+        width: 100% !important;
+    }
+
+    .exchange-selector-mobile button {
+        flex: 1 !important;
+        justify-content: center !important;
+    }
+}
+
+/* ============================================
+   SMALL MOBILE BREAKPOINT (< 375px)
+   ============================================ */
+@media (max-width: 374px) {
+
+    /* Even more compact styles for very small screens */
+    .header-mobile {
+        padding: 4px !important;
+    }
+
+    .text-xs-mobile {
+        font-size: 10px !important;
+    }
+
+    /* Stack exchange buttons vertically on tiny screens */
+    .exchange-selector-mobile {
+        flex-direction: column !important;
+    }
+}
+
+/* ============================================
+   TABLET BREAKPOINT (768px - 1024px)
+   ============================================ */
+@media (min-width: 768px) and (max-width: 1024px) {
+
+    /* Narrower sidebar on tablet */
+    .sidebar-tablet {
+        width: 280px !important;
+    }
+
+    /* Hide some indicators on tablet */
+    .hide-on-tablet {
+        display: none !important;
+    }
+}
+
+/* ============================================
+   ANIMATIONS
+   ============================================ */
+@keyframes slideInRight {
+    from {
+        transform: translateX(100%);
+        opacity: 0;
+    }
+
+    to {
+        transform: translateX(0);
+        opacity: 1;
+    }
+}
+
+@keyframes slideUp {
+    from {
+        transform: translateY(100%);
+    }
+
+    to {
+        transform: translateY(0);
+    }
+}
+
+@keyframes slideDown {
+    from {
+        transform: translateY(-100%);
+    }
+
+    to {
+        transform: translateY(0);
+    }
+}
+
+/* ============================================
+   SAFE AREA INSETS (iPhone X and newer)
+   ============================================ */
+@supports (padding: env(safe-area-inset-bottom)) {
+    .safe-area-bottom {
+        padding-bottom: env(safe-area-inset-bottom);
+    }
+
+    .safe-area-top {
+        padding-top: env(safe-area-inset-top);
+    }
+}
+
+/* ============================================
+   PULL TO REFRESH INDICATOR
+   ============================================ */
+.pull-indicator {
+    height: 0;
+    overflow: hidden;
+    transition: height 0.2s ease-out;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.pull-indicator.active {
+    height: 50px;
+}
+
+/* ============================================
+   SWIPE GESTURES VISUAL FEEDBACK
+   ============================================ */
+.swipe-hint {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 4px;
+    height: 40px;
+    background: linear-gradient(180deg, transparent, #C6FF00, transparent);
+    border-radius: 2px;
+    opacity: 0;
+    transition: opacity 0.2s ease;
+}
+
+.swipe-hint.left {
+    left: 0;
+}
+
+.swipe-hint.right {
+    right: 0;
+}
+
+.swipe-hint.visible {
+    opacity: 0.5;
+}

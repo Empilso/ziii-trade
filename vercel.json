@@ -1,0 +1,12 @@
+{
+    "rewrites": [
+        {
+            "source": "/api/bingx/:path*",
+            "destination": "https://open-api.bingx.com/:path*"
+        },
+        {
+            "source": "/(.*)",
+            "destination": "/index.html"
+        }
+    ]
+}
