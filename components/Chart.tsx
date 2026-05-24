@@ -688,9 +688,9 @@ const Chart: React.FC<ChartProps> = ({
                 const handler = (param: any) => {
                     allCharts.forEach(targetChart => {
                         if (targetChart === sourceChart) return;
-                        if (!param.point || !param.time) { targetChart.clearCrosshairPosition(); return; }
+                        if (!param.point || !param.time) { try { targetChart.clearCrosshairPosition(); } catch {} return; }
                         const targetSeries = targetChart === main ? candleSeriesRef.current : (subMap.find(s => s.chart === targetChart)?.series ?? null);
-                        if (targetSeries) targetChart.setCrosshairPosition(param.point.x, param.time, targetSeries);
+                        if (targetSeries) try { targetChart.setCrosshairPosition(param.point.x, param.time, targetSeries); } catch {}
                     });
                 };
                 return { chart: sourceChart, handler };
