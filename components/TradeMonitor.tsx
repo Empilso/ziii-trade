@@ -145,20 +145,20 @@ const TradeCard = ({ t, onClose, onViewChart }: { t: TrackedTrade; onClose: () =
     const isOpen = t.status === 'OPEN';
     const pnlColor = t.pnlPercent >= 0 ? 'text-[#089981]' : 'text-[#F23645]';
     const elapsed = Math.floor((Date.now() - t.entryTime) / 60000);
-    const [isExpanded, setIsExpanded] = useState(false);
+    const [isExpanded, setIsExpanded] = useState(true);
 
     const realPnl = t.pnlPercent / t.leverage;
 
     return (
-        <div className={`rounded-xl border text-[10px] font-mono transition-all duration-300 hover:shadow-lg overflow-hidden ${isOpen ? 'border-[#2a2e39] bg-[#1e222d] shadow-sm hover:border-[#3a3e4a]' : 'border-[#1e222d] bg-[#131722] opacity-70'} ${isExpanded ? (isOpen ? 'border-[#C6FF00]/30 shadow-[0_0_12px_rgba(198,255,0,0.06)]' : 'border-[#787b86]/30') : ''}`}>
+        <div className={`rounded-xl border text-[10px] font-mono transition-all duration-300 overflow-hidden ${isOpen ? 'border-[#2a2e39] bg-[#1e222d]' : 'border-[#1e222d] bg-[#131722] opacity-70'} ${isExpanded && isOpen ? 'border-[#C6FF00]/30 shadow-[0_0_12px_rgba(198,255,0,0.06)]' : ''}`}>
 
-            {/* ── Top header (always visible) ── */}
-            <div
-                className="px-3 pt-3 pb-2 cursor-pointer select-none"
-                onClick={() => setIsExpanded(!isExpanded)}
-            >
+            {/* ── Top header ── */}
+            <div className="px-3 pt-3 pb-2">
                 {/* Row 1: direction + symbol + tf + lev | PnL | chevron | close */}
-                <div className="flex justify-between items-start mb-2.5">
+                <div
+                    className="flex justify-between items-start mb-2.5 cursor-pointer select-none"
+                    onClick={() => setIsExpanded(!isExpanded)}
+                >
                     <div className="flex items-center gap-2">
                         <span className={`px-2 py-0.5 rounded text-[9px] font-black tracking-tighter ${t.type === 'BUY' ? 'bg-[#089981]/20 text-[#089981] border border-[#089981]/30' : 'bg-[#F23645]/20 text-[#F23645] border border-[#F23645]/30'}`}>
                             {t.type === 'BUY' ? 'LONG' : 'SHORT'}
