@@ -229,7 +229,7 @@ export const useTrackedTrades = (
                 const next = prev.map(t => {
                     if (t.status !== 'OPEN') return t;
                     const price = priceMap.get(t.symbol);
-                    if (!price || price === t.currentPrice) return t;
+                    if (!price) return t;
                     const priceDiff = t.type === 'BUY'
                         ? (price - t.entryPrice) / t.entryPrice
                         : (t.entryPrice - price) / t.entryPrice;
@@ -287,23 +287,32 @@ export const useTrackedTrades = (
         // Evita duplicata antes do fetch async
         if (tradesRef.current.some(t => t.symbol === symbol && t.type === type && t.status === 'OPEN')) return;
 
-        // Fetch real candles para ATR real
+        // Fetch real candles para ATR real + preço atual real do símbolo
         let atrValue = _atrHint;
         let volTier: ReturnType<typeof calculateRealATR>['volTier'] = 'MEDIUM';
+        let actualPrice = price; // será sobrescrito pelo preço real da Binance
 
         try {
-            const { candles } = await fetchHistoricalData(symbol, timeframe, 50);
-            const atrResult = calculateRealATR(candles);
+            const [candleRes, priceRes] = await Promise.all([
+                fetchHistoricalData(symbol, timeframe, 50),
+                fetch(`https://api.binance.com/api/v3/ticker/price?symbol=${symbol}`)
+            ]);
+            const atrResult = calculateRealATR(candleRes.candles);
             if (atrResult.current > 0) {
                 atrValue = atrResult.current;
                 volTier = atrResult.volTier;
             }
+            if (priceRes.ok) {
+                const { price: realPrice } = await priceRes.json();
+                const parsed = parseFloat(realPrice);
+                if (isFinite(parsed) && parsed > 0) actualPrice = parsed;
+            }
         } catch {
-            // fallback para estimativa passada pelo caller
+            // fallback: usa price passado pelo caller
         }
 
-        const { sl, tp } = adaptiveSLTP(type, price, atrValue, volTier);
-        const stopDistPct = Math.abs(price - sl) / price;
+        const { sl, tp } = adaptiveSLTP(type, actualPrice, atrValue, volTier);
+        const stopDistPct = Math.abs(actualPrice - sl) / actualPrice;
         const riskPct = stopDistPct * 100; // % do capital alocado em risco (sem alavancagem no cálculo de risco)
 
         // Kelly baseado no histórico fechado
@@ -312,9 +321,9 @@ export const useTrackedTrades = (
 
         const trade: TrackedTrade = {
             id: `${symbol}-${Date.now()}`,
-            symbol, type, entryPrice: price, sl, tp, leverage, capital,
+            symbol, type, entryPrice: actualPrice, sl, tp, leverage, capital,
             entryTime: Date.now(), timeframe, score,
-            status: 'OPEN', currentPrice: price,
+            status: 'OPEN', currentPrice: actualPrice,
             pnlPercent: 0, pnlUsdt: 0, buyPressure: 50,
             atrUsed: atrValue,
             riskPct,
