@@ -1,7 +1,7 @@
 import React from 'react';
 import { MarketRegime, ATRResult } from '../utils/riskEngine';
 
-interface ScanResult {
+export interface ScanResult {
     symbol: string;
     type: 'BUY' | 'SELL';
     strength: 'STRONG' | 'MEDIUM' | 'WEAK';

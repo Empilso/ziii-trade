@@ -191,6 +191,6 @@ export const dnaInterpretation = (dna: CoinDNA) => ({
     bestStrategies: dna.meanReversionScore > 65
         ? ['REVERSION', 'VOLUME_SPIKE']
         : dna.meanReversionScore < 35
-        ? ['MOMENTUM', 'PULLBACK']
+        ? ['KIM_MASTER', 'PULLBACK']
         : ['PULLBACK', 'FALSE_BREAK'],
 });

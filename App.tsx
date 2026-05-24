@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Chart from './components/Chart';
 import ProChart from './components/ProChart';
 import ExchangeSelector, { ExchangeBadge } from './components/ExchangeSelector';
@@ -6,8 +6,7 @@ import CandleTimer from './components/CandleTimer';
 import { InfoIcon } from './components/Tooltip';
 import MobileNav, { MobileHeader, MobileSidebar, QuickActionButton } from './components/MobileNav';
 import MobileMarketList from './components/MobileMarketList';
-import MobileScannerList from './components/MobileScannerList';
-import SignalExplanationModal from './components/SignalExplanationModal';
+import SignalExplanationModal, { ScanResult } from './components/SignalExplanationModal';
 import { Ticker24h, fetchHistoricalData, fetchMultiFrameData, FearGreedData, OrderBookPressure } from './services/binanceService';
 import { ExchangeType, fetchPairsFromExchange, AVAILABLE_EXCHANGES } from './services/exchangeManager';
 import { calculateDidiIndex, calculateBollingerBands, calculateTRIX, calculateVolumeSMA, calculateEMA, calculateRVOL } from './utils/indicators';
@@ -15,9 +14,7 @@ import { STRATEGY_LIST } from './utils/strategies';
 import { Signal, checkAgulhadaSignal, IndicatorStatus } from './utils/signals';
 import { useWatchlist } from './hooks/useWatchlist';
 import { useAlerts } from './hooks/useAlerts';
-import { useScanner } from './hooks/useScanner';
 import { useMarketData } from './hooks/useMarketData';
-import type { ScannerConfig, ScanResult, MatrixResult, ScannerMode } from './hooks/useScanner';
 import type { VolumeAnalysisResult } from './hooks/useMarketData';
 import { useLocalStorage } from './hooks/useLocalStorage';
 import { useTrackedTrades } from './hooks/useTrackedTrades';
@@ -36,8 +33,7 @@ import CoinIntelPanel from './components/CoinIntelPanel';
 type MarketType = 'CRYPTO' | 'B3';
 type WatchlistFilter = 'ALL' | 'GAINERS' | 'LOSERS' | 'VOL' | 'AI' | 'DEFI' | 'L1' | 'GAMING' | 'MEME';
 type ChartType = 'TV' | 'QUANT';
-type SidebarTab = 'MARKET' | 'SCANNER' | 'VOLUME' | 'TRADES' | 'BACKTEST' | 'INTEL' | 'PULLBACK' | 'MASTER';
-type ScannerView = 'CONFIG' | 'RESULTS';
+type SidebarTab = 'MARKET' | 'VOLUME' | 'TRADES' | 'BACKTEST' | 'INTEL' | 'PULLBACK' | 'MASTER';
 
 interface ChartTab {
     id: string;
@@ -133,17 +129,16 @@ const App: React.FC = () => {
 
     const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-    const [mobileTab, setMobileTab] = useState<'CHART' | 'LIST' | 'SCANNER' | 'SETTINGS'>('CHART');
+    const [mobileTab, setMobileTab] = useState<'CHART' | 'LIST' | 'SETTINGS'>('CHART');
     const [chartType, setChartType] = useLocalStorage<ChartType>('ziii_chartType', 'TV');
     const [chartSplitView, setChartSplitView] = useState(false);
     const [visibleIndicatorsArr, setVisibleIndicatorsArr] = useLocalStorage<string[]>('ziii_indicators', ['Didi', 'ADX', 'BB', 'EMA20']);
-    const visibleIndicators = new Set(visibleIndicatorsArr);
-    const setVisibleIndicators = (s: Set<string>) => setVisibleIndicatorsArr(Array.from(s));
+    const visibleIndicators = useMemo(() => new Set(visibleIndicatorsArr), [visibleIndicatorsArr]);
+    const setVisibleIndicators = useCallback((s: Set<string>) => setVisibleIndicatorsArr(Array.from(s)), [setVisibleIndicatorsArr]);
     const [sidebarTab, setSidebarTab] = useLocalStorage<SidebarTab>('ziii_sidebarTab', 'MARKET');
     const [showRightPanel, setShowRightPanel] = useState(!window.matchMedia('(max-width: 768px)').matches);
 
     const [liveSignals, setLiveSignals] = useState<Signal[]>([]);
-    const [scannerView, setScannerView] = useState<ScannerView>('CONFIG');
 
     // Volume Scanner (local — não tem hook próprio ainda)
     const [volumeResults, setVolumeResults] = useState<VolumeAnalysisResult[]>([]);
@@ -156,7 +151,6 @@ const App: React.FC = () => {
     const [volScanProgress, setVolScanProgress] = useState(0);
 
     const [contextMenu, setContextMenu] = useState<ContextMenuState>({ visible: false, x: 0, y: 0, symbol: '' });
-    const [activeMatrixCards, setActiveMatrixCards] = useState<Record<string, MatrixResult>>({});
     const [activeVolumeCards, setActiveVolumeCards] = useState<Record<string, VolumeAnalysisResult>>({});
 
     const [activeTool, setActiveTool] = useState<string>('Cursor');
@@ -220,13 +214,6 @@ const App: React.FC = () => {
     } = useAlerts();
 
     const {
-        isScanning, scanProgress, scanLog, scannerResults, matrixResults,
-        scannerMode, setScannerMode, scanInterval, setScanInterval,
-        scanConfig, setScanConfig, startScan, stopScan,
-        scanStrategies, setScanStrategies, scanComboMode, setScanComboMode,
-    } = useScanner(triggerAlert);
-
-    const {
         globalSentiment, coinSentiment, indicatorStates, headerMatrix, activeSymbolVol,
         analyzeActiveSymbol
     } = useMarketData();
@@ -264,52 +251,6 @@ const App: React.FC = () => {
         });
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [masterSignals.map(s => s.symbol).sort().join(',')]);
-
-    // Auto-track scanner signals com score >= 80
-    useEffect(() => {
-        scannerResults
-            .filter(r => r.score >= 80)
-            .forEach(r => {
-                addTrade(r.symbol, r.type, r.price, r.interval, r.score, r.price * 0.015, defaultLeverage, defaultCapital, {
-                    type: 'SCANNER',
-                    indicator: r.indicator,
-                    confluence: r.confluence,
-                    score: r.score,
-                    regime: r.regime,
-                    regimeConfidence: r.regimeConfidence,
-                    slPct: r.slPct,
-                    tpPct: r.tpPct,
-                    atrPct: r.atrPct,
-                    kellySuggestionUSDT: r.kellySuggestionUSDT,
-                    indicatorSnapshot: r.indicatorSnapshot,
-                });
-            });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [scannerResults]);
-
-    // Log ALL scanner signals >= 60 into the Lapidação database
-    const loggedSignalIds = React.useRef<Set<string>>(new Set());
-    useEffect(() => {
-        scannerResults
-            .filter(r => r.score >= 60)
-            .forEach(r => {
-                // Dedup por preço arredondado (4 sig figs) — evita logar o mesmo sinal com preços ligeiramente diferentes
-                const priceKey = r.price.toPrecision(4);
-                const dedupKey = `${r.symbol}_${r.interval}_${r.type}_${priceKey}`;
-                if (loggedSignalIds.current.has(dedupKey)) return;
-                loggedSignalIds.current.add(dedupKey);
-                // Usa SL/TP adaptativo do scanner quando disponível; fallback conservador
-                const atrFallback = r.price * 0.015;
-                const sl = r.slPct != null
-                    ? (r.type === 'BUY' ? r.price * (1 - r.slPct / 100) : r.price * (1 + r.slPct / 100))
-                    : (r.type === 'BUY' ? r.price - atrFallback * 2 : r.price + atrFallback * 2);
-                const tp = r.tpPct != null
-                    ? (r.type === 'BUY' ? r.price * (1 + r.tpPct / 100) : r.price * (1 - r.tpPct / 100))
-                    : (r.type === 'BUY' ? r.price + atrFallback * 3 : r.price - atrFallback * 3);
-                logSignal(r.symbol, r.interval, r.indicator ?? 'AGULHADA', r.type, r.price, sl, tp, r.score, {}, r.regime);
-            });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [scannerResults]);
 
     useEffect(() => {
         const handleResize = () => setIsMobile(window.innerWidth < 768);
@@ -439,50 +380,6 @@ const App: React.FC = () => {
         });
     };
 
-    const toggleMatrixAnalysis = async (symbol: string) => {
-        if (activeMatrixCards[symbol]) {
-            const newCards = { ...activeMatrixCards };
-            delete newCards[symbol];
-            setActiveMatrixCards(newCards);
-            return;
-        }
-        setActiveMatrixCards(prev => ({ ...prev, [symbol]: { symbol, price: 0, score: 0, timeframes: {} as any, loading: true } }));
-        try {
-            const multiData = await fetchMultiFrameData(symbol, ['15m', '1h', '4h', '1d']);
-            const result: any = { symbol: symbol, price: 0, timeframes: {}, loading: false };
-            let totalScore = 0;
-            for (const tf of ['15m', '1h', '4h', '1d']) {
-                const candles = multiData[tf];
-                if (!candles || candles.length < 50) { result.timeframes[tf] = 'NEUTRAL'; continue; }
-                const idx = candles.length - 1;
-                const close = candles[idx].close;
-                let cellStatus = 'NEUTRAL';
-                let cellScore = 0;
-                const didi = calculateDidiIndex(candles);
-                const bb = scanConfig.bb ? calculateBollingerBands(candles, 8, 2) : { rawUpper: [], rawLower: [] };
-                const trix = scanConfig.trix ? calculateTRIX(candles, 9, 4) : null;
-                if (scanConfig.didi) {
-                    const agulhada = checkAgulhadaSignal(idx, didi, null, [], [], close, bb as any);
-                    if (agulhada) { cellStatus = agulhada.type === 'BUY' ? 'AGULHADA_BUY' : 'AGULHADA_SELL'; cellScore += 40; }
-                    else {
-                        const mc = didi.rawShort[idx]; const ml = didi.rawLong[idx];
-                        if (mc > ml && mc > 0) { cellStatus = 'BUY'; cellScore += 5; } else if (mc < ml && mc < 0) { cellStatus = 'SELL'; cellScore += 5; }
-                    }
-                }
-                if (scanConfig.trix && trix) {
-                    const currTrix = trix.trix[idx]?.value; const currSig = trix.signal[idx]?.value;
-                    const prevTrix = trix.trix[idx - 1]?.value; const prevSig = trix.signal[idx - 1]?.value;
-                    if (prevTrix <= prevSig && currTrix > currSig) { if (cellStatus !== 'AGULHADA_BUY') cellStatus = 'BUY'; cellScore += 15; }
-                    else if (prevTrix >= prevSig && currTrix < currSig) { if (cellStatus !== 'AGULHADA_SELL') cellStatus = 'SELL'; cellScore += 15; }
-                }
-                result.timeframes[tf] = cellStatus; totalScore += cellScore;
-            }
-            result.score = totalScore;
-            setActiveMatrixCards(prev => ({ ...prev, [symbol]: result }));
-        } catch (e) {
-            const newCards = { ...activeMatrixCards }; delete newCards[symbol]; setActiveMatrixCards(newCards);
-        }
-    };
 
     // --- VOLUME ANALYSIS LOGIC ---
     const toggleVolumeAnalysis = async (symbol: string) => {
@@ -648,11 +545,6 @@ const App: React.FC = () => {
         return 'w-1.5 h-1.5 rounded-full bg-[#9C27B0] opacity-40';
     };
 
-    const handleStartScan = () => {
-        setScannerView('RESULTS');
-        startScan(watchlist);
-    };
-
     const formatLargeNumber = (val: string | number) => {
         const v = Number(val);
         if (v >= 1e9) return (v / 1e9).toFixed(2) + 'B';
@@ -714,30 +606,6 @@ const App: React.FC = () => {
                             handleOpenSymbol(symbol);
                             setMobileTab('CHART'); // Go back to chart on select
                         }}
-                    />
-                ) : isMobile && mobileTab === 'SCANNER' ? (
-                    <MobileScannerList
-                        scannerMode={scannerMode}
-                        setScannerMode={setScannerMode}
-                        scannerView={scannerView}
-                        setScannerView={setScannerView}
-                        scanConfig={scanConfig}
-                        setScanConfig={setScanConfig}
-                        isScanning={isScanning}
-                        startScan={startScan}
-                        stopScan={() => { /* Implement stop logic if available */ }}
-                        scanProgress={scanProgress}
-                        results={scannerResults}
-                        matrixResults={matrixResults}
-                        onResultClick={(symbol, interval) => {
-                            handleOpenSymbol(symbol, interval);
-                            setMobileTab('CHART');
-                        }}
-                        scanInterval={scanInterval}
-                        setScanInterval={setScanInterval}
-                        selectedExchange={selectedExchange}
-                        setSelectedExchange={setSelectedExchange}
-                        activeMatrixCards={activeMatrixCards}
                     />
                 ) : (
                     <>
@@ -1100,7 +968,6 @@ const App: React.FC = () => {
                             {/* ... (Sidebar Tabs and Content - no changes to scanner here, just preserving structure) ... */}
                             <div className="flex border-b border-tvBorder bg-[#131722] shrink-0 overflow-x-auto no-scrollbar">
                                 <button onClick={() => setSidebarTab('MARKET')} className={`flex-1 min-w-[50px] py-3 text-[9px] font-black uppercase tracking-widest border-b-2 transition-all duration-200 ${sidebarTab === 'MARKET' ? 'border-tvBlue text-tvBlue bg-tvBlue/5' : 'border-transparent text-tvTextMuted hover:text-tvText hover:bg-white/5'}`}>Lista</button>
-                                <button onClick={() => setSidebarTab('SCANNER')} className={`flex-1 min-w-[50px] py-3 text-[9px] font-black uppercase tracking-widest border-b-2 transition-all duration-200 ${sidebarTab === 'SCANNER' ? 'border-[#C6FF00] text-[#C6FF00] bg-[#C6FF00]/5' : 'border-transparent text-tvTextMuted hover:text-tvText hover:bg-white/5'}`}>Scan</button>
                                 <button onClick={() => setSidebarTab('PULLBACK')} className={`flex-1 min-w-[50px] py-3 text-[9px] font-black uppercase tracking-widest border-b-2 transition-all duration-200 ${sidebarTab === 'PULLBACK' ? 'border-[#FF9800] text-[#FF9800] bg-[#FF9800]/5' : 'border-transparent text-tvTextMuted hover:text-tvText hover:bg-white/5'}`}>Setup</button>
                                 <button onClick={() => setSidebarTab('MASTER')} className={`flex-1 min-w-[50px] py-3 text-[9px] font-black uppercase tracking-widest border-b-2 transition-all duration-200 ${sidebarTab === 'MASTER' ? 'border-[#E040FB] text-[#E040FB] bg-[#E040FB]/5' : 'border-transparent text-tvTextMuted hover:text-tvText hover:bg-white/5'}`}>Mestre</button>
                                 <button onClick={() => setSidebarTab('TRADES')} className={`flex-1 min-w-[50px] py-3 text-[9px] font-black uppercase tracking-widest border-b-2 transition-all duration-200 relative ${sidebarTab === 'TRADES' ? 'border-[#089981] text-[#089981] bg-[#089981]/5' : 'border-transparent text-tvTextMuted hover:text-tvText hover:bg-white/5'}`}>
@@ -1162,7 +1029,6 @@ const App: React.FC = () => {
                                             </div>
                                             {filteredWatchlist.map(item => {
                                                 const change = parseFloat(item.priceChangePercent);
-                                                const matrixData = activeMatrixCards[item.symbol];
                                                 const volumeData = activeVolumeCards[item.symbol];
 
                                                 const openTrade = openTrades.find(t => t.symbol === item.symbol && t.status === 'OPEN');
@@ -1204,23 +1070,6 @@ const App: React.FC = () => {
                                                             </div>
                                                         </div>
 
-                                                        {/* --- INLINE MATRIX EXPANSION --- */}
-                                                        {matrixData && (
-                                                            <div className="bg-[#0a0b10] border-b border-tvBorder p-3 animate-fade-in relative overflow-hidden group shadow-inner">
-                                                                <div className={`absolute left-0 top-0 bottom-0 w-1 ${matrixData.score > 80 ? 'bg-[#C6FF00]' : matrixData.score > 50 ? 'bg-[#C6FF00] opacity-50' : 'bg-transparent'}`}></div>
-                                                                {matrixData.loading ? (
-                                                                    <div className="flex justify-center items-center py-2 gap-2"><span className="w-4 h-4 border-2 border-[#00E5FF] border-t-transparent rounded-full animate-spin"></span><span className="text-[9px] text-tvTextMuted uppercase">Carregando Matrix...</span></div>
-                                                                ) : (
-                                                                    <div className="flex justify-between items-center pl-2">
-                                                                        {['15m', '1h', '4h', '1d'].map((tf) => (
-                                                                            <div key={tf} className="flex flex-col items-center gap-1">{/* @ts-ignore */}{getMatrixIcon(matrixData.timeframes[tf])}<span className="text-[8px] font-bold text-tvTextMuted">{tf}</span></div>
-                                                                        ))}
-                                                                        <div className="flex flex-col items-end"><span className={`text-xs font-black ${matrixData.score >= 50 ? 'text-[#C6FF00]' : 'text-tvTextMuted'}`}>{matrixData.score}</span><span className="text-[8px] text-tvTextMuted uppercase">Score</span></div>
-                                                                    </div>
-                                                                )}
-                                                            </div>
-                                                        )}
-
                                                         {/* --- INLINE VOLUME EXPANSION --- */}
                                                         {volumeData && (
                                                             <div className="bg-[#0a0b10] border-b border-tvBorder p-3 animate-fade-in relative overflow-hidden group shadow-inner">
@@ -1258,483 +1107,6 @@ const App: React.FC = () => {
                                                 )
                                             })}
                                         </div>
-                                    </div>
-                                )}
-
-                                {/* SCANNER */}
-                                {sidebarTab === 'SCANNER' && (
-                                    <div className="flex flex-col h-full animate-fade-in relative">
-                                        {/* ... (Scanner Config & Results same as before) ... */}
-                                        {/* CONFIG */}
-                                        {/* Duplicate Block Removed */}
-
-                                        {sidebarTab === 'SCANNER' && (
-                                            <div className="flex flex-col h-full animate-fade-in bg-[#131722]">
-                                                {/* Scanner Sub-Nav */}
-                                                <div className="flex px-3 py-2 bg-[#1e222d] border-b border-tvBorder gap-2 shrink-0">
-                                                    <button
-                                                        onClick={() => setScannerView('CONFIG')}
-                                                        className={`flex-1 py-1 rounded text-[9px] font-black uppercase tracking-wider border transition-colors ${scannerView !== 'ANALYSIS' ? 'bg-[#2a2e39] border-[#00E5FF] text-[#00E5FF]' : 'border-tvBorder text-tvTextMuted hover:bg-[#2a2e39]'}`}
-                                                    >
-                                                        BUSCA
-                                                    </button>
-                                                    <button
-                                                        onClick={() => setScannerView('ANALYSIS' as any)}
-                                                        className={`flex-1 py-1 rounded text-[9px] font-black uppercase tracking-wider border transition-colors ${scannerView === 'ANALYSIS' ? 'bg-[#2a2e39] border-[#D500F9] text-[#D500F9]' : 'border-tvBorder text-tvTextMuted hover:bg-[#2a2e39]'}`}
-                                                    >
-                                                        PLANILHA
-                                                    </button>
-                                                </div>
-
-                                                {/* ANALYSIS TABLE VIEW */}
-                                                {scannerView === 'ANALYSIS' ? (
-                                                    <div className="flex-1 flex flex-col h-full overflow-hidden">
-                                                        {/* @ts-ignore */}
-                                                        <AnalysisTable symbol={activeTab.symbol} interval={activeTab.interval} />
-                                                    </div>
-                                                ) : (
-                                                    /* CONFIG OR RESULTS VIEW */
-                                                    <>
-                                                        {scannerView === 'CONFIG' && (
-                                                            <div className="p-4 flex flex-col gap-5 animate-fade-in flex-1 overflow-y-auto custom-scrollbar bg-[#131722]/30">
-                                                                {/* EXCHANGE SELECTOR */}
-                                                                <div className="bg-[#1e222d] p-4 rounded-xl border border-tvBorder shadow-lg">
-                                                                    <div className="flex items-center gap-2 mb-3">
-                                                                        <span className="w-1.5 h-3 bg-tvBlue rounded-full"></span>
-                                                                        <label className="text-[10px] text-white font-black uppercase tracking-widest">Fonte de Dados</label>
-                                                                    </div>
-                                                                    <ExchangeSelector
-                                                                        selectedExchange={selectedExchange}
-                                                                        onExchangeChange={setSelectedExchange}
-                                                                        isLoading={isLoadingExchange}
-                                                                    />
-                                                                    <p className="text-[8px] text-tvTextMuted mt-2 leading-relaxed">Selecione a corretora para obter os dados em tempo real e profundidade de mercado.</p>
-                                                                </div>
-
-                                                                <div className="bg-[#1e222d] p-4 rounded-xl border border-tvBorder shadow-lg">
-                                                                    <div className="flex items-center gap-2 mb-3">
-                                                                        <span className="w-1.5 h-3 bg-[#00E5FF] rounded-full"></span>
-                                                                        <label className="text-[10px] text-white font-black uppercase tracking-widest">Motor de Rastreio</label>
-                                                                    </div>
-                                                                    <div className="flex bg-[#131722] p-1 rounded-lg border border-tvBorder gap-1">
-                                                                        <button onClick={() => setScannerMode('SINGLE')} className={`flex-1 py-2 rounded-md text-[8px] font-black uppercase transition-all duration-300 ${scannerMode === 'SINGLE' ? 'bg-[#00E5FF] text-black shadow-lg shadow-[#00E5FF40]' : 'text-tvTextMuted hover:text-white bg-[#1e222d] border border-transparent'}`}>Simples</button>
-                                                                        <button onClick={() => setScannerMode('MATRIX')} className={`flex-1 py-2 rounded-md text-[8px] font-black uppercase transition-all duration-300 ${scannerMode === 'MATRIX' ? 'bg-[#C6FF00] text-black shadow-lg shadow-[#C6FF0040]' : 'text-tvTextMuted hover:text-white bg-[#1e222d] border border-transparent'}`}>Matrix</button>
-                                                                        <button onClick={() => setScannerMode('PATTERNS')} className={`flex-1 py-2 rounded-md text-[8px] font-black uppercase transition-all duration-300 ${scannerMode === 'PATTERNS' ? 'bg-[#D500F9] text-white shadow-lg shadow-[#D500F940]' : 'text-tvTextMuted hover:text-white bg-[#1e222d] border border-transparent'}`}>Padrões</button>
-                                                                    </div>
-                                                                    <div className="mt-3 p-2 bg-[#131722] rounded-lg border border-tvBorder/30">
-                                                                        <p className="text-[8px] text-tvTextMuted leading-relaxed italic">
-                                                                            {scannerMode === 'SINGLE' ? '• Rastreio rápido de 1 timeframe para sinais imediatos.' : 
-                                                                             scannerMode === 'MATRIX' ? '• Convergência de múltiplos timeframes (15m a 1D).' : 
-                                                                             '• Detecção de padrões de velas e volume institucional.'}
-                                                                        </p>
-                                                                    </div>
-                                                                </div>
-
-                                                                {/* --- FILTERS FOR SINGLE/MATRIX --- */}
-                                                                {scannerMode !== 'PATTERNS' && (
-                                                                    <div className="bg-[#1e222d] p-4 rounded-xl border border-tvBorder shadow-lg">
-                                                                        <div className="flex items-center gap-2 mb-4 pb-2 border-b border-[#2a2e39]">
-                                                                            <span className="w-1.5 h-3 bg-[#C6FF00] rounded-full"></span>
-                                                                            <label className="text-[10px] text-white font-black uppercase tracking-widest">GATILHOS TÉCNICOS</label>
-                                                                        </div>
-                                                                        <div className="grid grid-cols-2 gap-3">
-                                                                            <button onClick={() => setScanConfig(p => ({ ...p, didi: !p.didi }))} className={`p-3 rounded-xl border flex flex-col items-center justify-center gap-1.5 transition-all duration-300 group ${scanConfig.didi ? 'bg-[#C6FF0020] border-[#C6FF00] text-white' : 'bg-[#131722] border-tvBorder text-tvTextMuted hover:border-white/20'}`}>
-                                                                                <span className="text-[9px] font-black group-hover:text-white transition-colors">AGULHADA DIDI</span>
-                                                                                <span className="text-[7px] text-tvTextMuted text-center">Explosão de Tendência iminente</span>
-                                                                            </button>
-                                                                            <button onClick={() => setScanConfig(p => ({ ...p, trix: !p.trix }))} className={`p-3 rounded-xl border flex flex-col items-center justify-center gap-1.5 transition-all duration-300 group ${scanConfig.trix ? 'bg-[#9C27B020] border-[#9C27B0] text-white' : 'bg-[#131722] border-tvBorder text-tvTextMuted hover:border-white/20'}`}>
-                                                                                <span className="text-[9px] font-black group-hover:text-white transition-colors">TRIX CROSS</span>
-                                                                                <span className="text-[7px] text-tvTextMuted text-center">Início de Reversão de Momento</span>
-                                                                            </button>
-                                                                        </div>
-                                                                        <button onClick={() => setScanConfig(p => ({ ...p, rsi: !p.rsi }))} className={`w-full mt-3 p-3 rounded-xl border flex flex-col items-center justify-center gap-1.5 transition-all duration-300 group ${scanConfig.rsi ? 'bg-[#FF910020] border-[#FF9100] text-white' : 'bg-[#131722] border-tvBorder text-tvTextMuted hover:border-white/20'}`}>
-                                                                            <span className="text-[9px] font-black group-hover:text-white transition-colors">RSI EXTREMO (EXAUSTÃO)</span>
-                                                                            <span className="text-[7px] text-tvTextMuted">Identifica regiões de sobrecompra e sobrevenda severa</span>
-                                                                        </button>
-                                                                    </div>
-                                                                )}
-
-                                                                {/* --- FILTERS FOR PATTERNS MODE --- */}
-                                                                {/* --- ENTERPRISE FILTERS FOR PATTERNS MODE --- */}
-                                                                {scannerMode === 'PATTERNS' && (
-                                                                    <div className="flex flex-col gap-3 animate-fade-in bg-[#1e222d] p-3 rounded border border-tvBorder shadow-sm">
-
-                                                                        {/* HEADER */}
-                                                                        <div className="flex items-center justify-between pb-2 border-b border-[#2a2e39]">
-                                                                            <div className="flex items-center gap-2">
-                                                                                <span className="w-1 h-3 bg-[#D500F9] rounded-sm"></span>
-                                                                                <label className="text-[9px] text-[#D500F9] font-black uppercase tracking-widest">FILTROS INSTITUCIONAIS</label>
-                                                                            </div>
-                                                                            <button onClick={() => setScanConfig(prev => ({ ...prev, hammer: false, engulf: false, fibo: false, vol3x: false, trendUp: false, trendDown: false, volAboveAvg: false, setup: false }))} className="text-[8px] text-tvTextMuted hover:text-[#D500F9] uppercase font-bold tracking-wider">Limpar</button>
-                                                                        </div>
-
-                                                                        {/* SECTION 1: ESTRUTURA & TENDÊNCIA */}
-                                                                        <div className="flex flex-col gap-1.5">
-                                                                            <div className="flex items-center">
-                                                                                <label className="text-[8px] text-tvTextMuted font-bold uppercase tracking-wide opacity-70">1. ESTRUTURA DE MERCADO</label>
-                                                                                <InfoIcon tooltip="Identifica a direção predominante do mercado baseado em topos e fundos ascendentes ou descendentes." />
-                                                                            </div>
-                                                                            <div className="grid grid-cols-2 gap-2">
-                                                                                <button onClick={() => setScanConfig(p => ({ ...p, trendUp: !p.trendUp }))} className={`py-1.5 px-2 rounded border flex items-center justify-between transition-all ${scanConfig.trendUp ? 'bg-[#C6FF0010] border-[#C6FF00] text-[#C6FF00]' : 'bg-[#131722] border-tvBorder text-tvTextMuted'}`}>
-                                                                                    <div className="flex items-center gap-1">
-                                                                                        <span className="text-[8px] font-bold">TENDÊNCIA ALTA</span>
-                                                                                        <InfoIcon tooltip="Busca ativos com topos e fundos ascendentes. EMA curta acima da EMA longa." />
-                                                                                    </div>
-                                                                                    <span className="text-[10px]">🔼</span>
-                                                                                </button>
-                                                                                <button onClick={() => setScanConfig(p => ({ ...p, trendDown: !p.trendDown }))} className={`py-1.5 px-2 rounded border flex items-center justify-between transition-all ${scanConfig.trendDown ? 'bg-[#FF174410] border-[#FF1744] text-[#FF1744]' : 'bg-[#131722] border-tvBorder text-tvTextMuted'}`}>
-                                                                                    <div className="flex items-center gap-1">
-                                                                                        <span className="text-[8px] font-bold">TENDÊNCIA BAIXA</span>
-                                                                                        <InfoIcon tooltip="Busca ativos com topos e fundos descendentes. EMA curta abaixo da EMA longa." />
-                                                                                    </div>
-                                                                                    <span className="text-[10px]">🔽</span>
-                                                                                </button>
-                                                                            </div>
-                                                                        </div>
-
-                                                                        {/* SECTION 2: VOLUME & FLUXO */}
-                                                                        <div className="flex flex-col gap-1.5 pt-1 border-t border-[#2a2e39] border-dashed">
-                                                                            <div className="flex items-center">
-                                                                                <label className="text-[8px] text-tvTextMuted font-bold uppercase tracking-wide opacity-70">2. VOLUME PRO</label>
-                                                                                <InfoIcon tooltip="Analisa o fluxo de volume para identificar interesse institucional no ativo." />
-                                                                            </div>
-                                                                            <div className="grid grid-cols-2 gap-2">
-                                                                                <button onClick={() => setScanConfig(p => ({ ...p, volAboveAvg: !p.volAboveAvg }))} className={`py-1.5 px-2 rounded border flex flex-col items-center justify-center gap-0.5 transition-all ${scanConfig.volAboveAvg ? 'bg-white/10 border-tvTextMuted text-white' : 'bg-[#131722] border-tvBorder text-tvTextMuted'}`}>
-                                                                                    <div className="flex items-center gap-1">
-                                                                                        <span className="text-[8px] font-bold">ACIMA MÉDIA (20)</span>
-                                                                                        <InfoIcon tooltip="Volume atual maior que a média móvel de 20 períodos. Indica interesse acima do normal." />
-                                                                                    </div>
-                                                                                </button>
-                                                                                <button onClick={() => setScanConfig(p => ({ ...p, vol3x: !p.vol3x }))} className={`py-1.5 px-2 rounded border flex flex-col items-center justify-center gap-0.5 transition-all ${scanConfig.vol3x ? 'bg-[#C6FF0010] border-[#C6FF00] text-[#C6FF00]' : 'bg-[#131722] border-tvBorder text-tvTextMuted'}`}>
-                                                                                    <div className="flex items-center gap-1">
-                                                                                        <span className="text-[8px] font-bold">EXPLOSÃO (3D+)</span>
-                                                                                        <InfoIcon tooltip="3 ou mais dias consecutivos com volume crescente. Sinaliza acumulação/distribuição forte." />
-                                                                                    </div>
-                                                                                </button>
-                                                                            </div>
-                                                                        </div>
-
-                                                                        {/* SECTION 3: PADRÕES & FIBO */}
-                                                                        <div className="flex flex-col gap-1.5 pt-1 border-t border-[#2a2e39] border-dashed">
-                                                                            <div className="flex items-center">
-                                                                                <label className="text-[8px] text-tvTextMuted font-bold uppercase tracking-wide opacity-70">3. PADRÕES TÉCNICOS</label>
-                                                                                <InfoIcon tooltip="Padrões de candlestick clássicos usados por traders profissionais." />
-                                                                            </div>
-                                                                            <div className="grid grid-cols-3 gap-1">
-                                                                                <button onClick={() => setScanConfig(p => ({ ...p, hammer: !p.hammer }))} className={`py-1 rounded border flex flex-col items-center justify-center gap-1 transition-all ${scanConfig.hammer ? 'bg-[#FFD70010] border-[#FFD700] text-[#FFD700]' : 'bg-[#131722] border-tvBorder text-tvTextMuted'}`}>
-                                                                                    <div className="flex items-center gap-0.5">
-                                                                                        <span className="text-sm">🔨</span>
-                                                                                        <InfoIcon tooltip="Martelo: Candle com pavio inferior longo (2x o corpo). Sinaliza reversão de baixa para alta após queda." />
-                                                                                    </div>
-                                                                                    <span className="text-[7px] font-bold">MARTELO</span>
-                                                                                </button>
-                                                                                <button onClick={() => setScanConfig(p => ({ ...p, engulf: !p.engulf }))} className={`py-1 rounded border flex flex-col items-center justify-center gap-1 transition-all ${scanConfig.engulf ? 'bg-[#F2364510] border-[#F23645] text-[#F23645]' : 'bg-[#131722] border-tvBorder text-tvTextMuted'}`}>
-                                                                                    <div className="flex items-center gap-0.5">
-                                                                                        <span className="text-sm">🐻</span>
-                                                                                        <InfoIcon tooltip="Engolfo Bearish: Candle vermelho que engole completamente o candle verde anterior. Sinaliza reversão de alta para baixa." />
-                                                                                    </div>
-                                                                                    <span className="text-[7px] font-bold">ENGOLFO</span>
-                                                                                </button>
-                                                                                <button onClick={() => setScanConfig(p => ({ ...p, fibo: !p.fibo }))} className={`py-1 rounded border flex flex-col items-center justify-center gap-1 transition-all ${scanConfig.fibo ? 'bg-[#00E5FF10] border-[#00E5FF] text-[#00E5FF]' : 'bg-[#131722] border-tvBorder text-tvTextMuted'}`}>
-                                                                                    <div className="flex items-center gap-0.5">
-                                                                                        <span className="text-sm">📐</span>
-                                                                                        <InfoIcon tooltip="Zona Fibo: Preço está entre os níveis 38.2% e 61.8% de Fibonacci. Região de alta probabilidade de reversão." />
-                                                                                    </div>
-                                                                                    <span className="text-[7px] font-bold">FIBO ZONE</span>
-                                                                                </button>
-                                                                            </div>
-                                                                        </div>
-
-                                                                        {/* SECTION 4: SETUP MASTER */}
-                                                                        <div className="relative">
-                                                                            <button onClick={() => setScanConfig(p => ({ ...p, setup: !p.setup }))} className={`w-full mt-1 py-3 rounded border text-[10px] font-black uppercase tracking-widest flex items-center justify-center gap-2 transition-all shadow-lg ${scanConfig.setup ? 'bg-[#D500F9] border-[#D500F9] text-white shadow-[#D500F940]' : 'bg-[#131722] border-tvBorder text-tvTextMuted hover:border-[#D500F9] hover:text-[#D500F9]'}`}>
-                                                                                <span className="text-lg">⚡</span> SETUP INSTITUCIONAL
-                                                                            </button>
-                                                                            <div className="absolute top-1 right-2">
-                                                                                <InfoIcon tooltip="Combina: Martelo/Engolfo + Zona Fibo + Volume 3x crescente + Tendência definida. O setup mais poderoso do scanner." />
-                                                                            </div>
-                                                                        </div>
-
-                                                                    </div>
-                                                                )}
-
-                                                                <div className="bg-[#1e222d] p-3 rounded border border-tvBorder shadow-sm">
-                                                                    <label className="text-[9px] text-[#C6FF00] font-black uppercase tracking-widest block mb-2">FILTROS (CONFIRMAÇÃO)</label>
-                                                                    <div className="flex gap-2 mb-2">
-                                                                        <button onClick={() => setScanConfig(p => ({ ...p, adx: !p.adx }))} className={`flex-1 py-1 rounded border text-[9px] font-bold flex items-center justify-center gap-2 ${scanConfig.adx ? 'bg-[#C6FF0020] border-[#C6FF00] text-[#C6FF00]' : 'bg-[#131722] border-tvBorder text-tvTextMuted'}`}>
-                                                                            <span className={`w-1.5 h-1.5 rounded-full ${scanConfig.adx ? 'bg-[#C6FF00]' : 'bg-gray-600'}`}></span> ADX {'>'} 25
-                                                                        </button>
-                                                                        <button onClick={() => setScanConfig(p => ({ ...p, bb: !p.bb }))} className={`flex-1 py-1 rounded border text-[9px] font-bold flex items-center justify-center gap-2 ${scanConfig.bb ? 'bg-[#C6FF0020] border-[#C6FF00] text-[#C6FF00]' : 'bg-[#131722] border-tvBorder text-tvTextMuted'}`}>
-                                                                            <span className={`w-1.5 h-1.5 rounded-full ${scanConfig.bb ? 'bg-[#C6FF00]' : 'bg-gray-600'}`}></span> Boca de Jacaré
-                                                                        </button>
-                                                                    </div>
-                                                                    <button onClick={() => setScanConfig(p => ({ ...p, vol: !p.vol }))} className={`w-full py-2 rounded border text-[9px] font-bold flex items-center justify-center gap-2 ${scanConfig.vol ? 'bg-white/10 border-tvTextMuted text-white' : 'bg-[#131722] border-tvBorder text-tvTextMuted'}`}>
-                                                                        <span className={`w-1.5 h-1.5 rounded-full ${scanConfig.vol ? 'bg-white' : 'bg-gray-600'}`}></span> FLUXO (VOLUME FLOW)
-                                                                    </button>
-                                                                </div>
-
-                                                                <div className="flex gap-2 items-end mt-auto pt-4">
-                                                                    <div className="flex-1">
-                                                                        <label className="text-[9px] text-tvTextMuted block mb-1 font-bold">
-                                                                            {scannerMode === 'SINGLE' ? 'TIMEFRAME ALVO' : 'TIMEFRAMES FRACTAIS (AUTO)'}
-                                                                        </label>
-                                                                        <select
-                                                                            value={scanInterval}
-                                                                            onChange={(e) => setScanInterval(e.target.value)}
-                                                                            disabled={isScanning || scannerMode === 'MATRIX'}
-                                                                            className="w-full bg-[#131722] border border-tvBorder text-xs rounded p-2 focus:border-[#C6FF00] outline-none text-white disabled:opacity-50"
-                                                                        >
-                                                                            {intervals.map(i => <option key={i} value={i}>{i}</option>)}
-                                                                        </select>
-                                                                    </div>
-                                                                </div>
-
-                                                                <button onClick={isScanning ? stopScan : handleStartScan} className={`w-full py-3 rounded text-xs font-black uppercase transition-all shadow-lg flex items-center justify-center gap-2 ${isScanning ? 'bg-tvRed hover:bg-red-700 text-white' : 'bg-[#C6FF00] hover:bg-[#b2e600] text-black'}`}>
-                                                                    {isScanning ? <><span className="w-2 h-2 rounded-full bg-white animate-pulse"></span> CANCELAR</> : <>{scannerMode === 'MATRIX' ? 'INICIAR MATRIX' : scannerMode === 'PATTERNS' ? 'BUSCAR PADRÕES' : 'BUSCA SIMPLES'}</>}
-                                                                </button>
-                                                            </div>
-                                                        )}
-
-                                                        {scannerView === 'RESULTS' && (
-                                                            <div className="flex flex-col h-full bg-[#131722]">
-                                                                <div className="px-3 py-2 bg-[#1e222d] border-b border-tvBorder flex justify-between items-center shrink-0">
-                                                                    <div className="flex items-center gap-2 overflow-hidden">
-                                                                        {!isScanning && (
-                                                                            <button onClick={() => setScannerView('CONFIG')} className="flex items-center gap-1 p-1 pr-2 hover:bg-[#2a2e39] rounded text-[#C6FF00] transition-colors group border border-transparent hover:border-[#2a2e39]" title="Voltar">
-                                                                                <svg className="w-3 h-3 group-hover:-translate-x-0.5 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
-                                                                                <span className="text-[9px] font-bold uppercase tracking-wider">Voltar</span>
-                                                                            </button>
-                                                                        )}
-                                                                        <span className="text-[9px] font-mono uppercase tracking-wider text-tvTextMuted truncate border-l border-[#2a2e39] pl-2">{scanLog}</span>
-                                                                    </div>
-                                                                    <span className={`text-[9px] font-mono font-bold ${isScanning ? 'text-[#C6FF00]' : 'text-tvTextMuted'}`}>{scanProgress}%</span>
-                                                                </div>
-                                                                {isScanning && (
-                                                                    <div className="h-0.5 w-full bg-tvPanel shrink-0">
-                                                                        <div className="h-full bg-[#C6FF00] transition-all duration-300 shadow-[0_0_10px_#C6FF00]" style={{ width: `${scanProgress}%` }}></div>
-                                                                    </div>
-                                                                )}
-
-                                                                <div className="flex-1 overflow-y-auto custom-scrollbar p-2 space-y-2">
-                                                                    {/* SINGLE & PATTERNS RESULTS Logic (Shared List View) */}
-                                                                    {(scannerMode === 'SINGLE' || scannerMode === 'PATTERNS') && (
-                                                                        /* If scannerRes is empty... else map... */
-                                                                        scannerResults.length === 0 ? (
-                                                                            <div className="flex flex-col items-center justify-center h-full opacity-30 text-center p-4">
-                                                                                {isScanning ? (
-                                                                                    <div className="flex flex-col items-center gap-2"><span className="w-8 h-8 border-2 border-[#C6FF00] border-t-transparent rounded-full animate-spin"></span><p className="text-[10px] uppercase tracking-wide">Analísando ativos...</p></div>
-                                                                                ) : (
-                                                                                    <><p className="text-[10px] uppercase tracking-wide">Nenhum resultado</p><button onClick={() => setScannerView('CONFIG')} className="mt-2 text-[#C6FF00] text-[10px] underline">Voltar</button></>
-                                                                                )}
-                                                                            </div>
-                                                                        ) : (
-                                                                            scannerResults.map((res, i) => {
-                                                                                const matrixData = activeMatrixCards[res.symbol];
-                                                                                return (
-                                                                                    <div key={i} className="animate-fade-in">
-                                                                                        {/* Result Card */}
-                                                                                        <div
-                                                                                            onClick={() => toggleMatrixAnalysis(res.symbol)}
-                                                                                            onContextMenu={(e) => handleContextMenu(e, res.symbol)}
-                                                                                            className="bg-[#1e222d] border border-tvBorder rounded p-3 cursor-pointer hover:border-[#C6FF00] transition-colors group relative overflow-hidden shadow-sm"
-                                                                                        >
-                                                                                            <div className="absolute top-0 right-0 p-1 flex gap-1">
-                                                                                                {res.regime && res.regime !== 'UNKNOWN' && (() => {
-                                                                                                    const regimeCfg: Record<string, { label: string; cls: string }> = {
-                                                                                                        STRONG_TREND: { label: '↗ TREND', cls: 'bg-[#089981]/20 text-[#089981] border-[#089981]/40' },
-                                                                                                        WEAK_TREND:   { label: '→ FRACO', cls: 'bg-[#FFD700]/20 text-[#FFD700] border-[#FFD700]/40' },
-                                                                                                        RANGING:      { label: '↔ LATERAL', cls: 'bg-[#787b86]/20 text-[#787b86] border-[#787b86]/40' },
-                                                                                                        HIGH_VOL:     { label: '⚡ ALTA VOL', cls: 'bg-[#FF9800]/20 text-[#FF9800] border-[#FF9800]/40' },
-                                                                                                    };
-                                                                                                    const cfg = regimeCfg[res.regime];
-                                                                                                    const conf = res.regimeConfidence != null ? ` ${Math.round(res.regimeConfidence * 100)}%` : '';
-                                                                                                    const regimeTip: Record<string, string> = {
-                                                                                                        STRONG_TREND: '↗ TENDÊNCIA FORTE\n\nO ADX (força de tendência) está alto. O mercado está se movendo com força numa direção.\n\nIdeal para: sinais de momentum como Didi e Trix.\nO % mostra a certeza do sistema.',
-                                                                                                        WEAK_TREND:   '→ TENDÊNCIA FRACA\n\nExiste uma direção, mas com pouca força. O movimento pode reverter.\n\nUse com cautela: confirme com volume.',
-                                                                                                        RANGING:      '↔ MERCADO LATERAL\n\nO preço está oscilando sem direção definida. Sinais de momentum (Didi, Trix) funcionam mal aqui.\n\nO sistema penaliza o score de sinais de momentum quando lateral.',
-                                                                                                        HIGH_VOL:     '⚡ ALTA VOLATILIDADE\n\nMovimento forte + volatilidade acima da média histórica. Pode ser breakout ou notícia.\n\nOportunidade e risco elevados. SL/TP adaptativo amplia margens automaticamente.',
-                                                                                                    };
-                                                                                                    return cfg ? (
-                                                                                                        <div className={`text-[7px] font-black px-1.5 py-0.5 rounded border ${cfg.cls}`} title={regimeTip[res.regime] || ''}>
-                                                                                                            {cfg.label}{conf}
-                                                                                                        </div>
-                                                                                                    ) : null;
-                                                                                                })()}
-                                                                                                <div
-                                                                                                    className={`text-[8px] font-black px-1.5 rounded ${res.score >= 80 ? 'bg-[#C6FF00] text-black' : 'bg-gray-700 text-white'}`}
-                                                                                                    title={`Score ${res.score}/100\n\nPontuação do sinal combinando:\n• Força do indicador principal (Didi=50pts, Trix=20pts, RSI=15pts)\n• Confirmação ADX (tendência forte = +20pts)\n• Volume elevado (+10 a +25pts)\n• Regime favorável (bônus ou penalidade)\n\nAcima de 80 = sinal forte (entrada automática sugerida)`}
-                                                                                                >
-                                                                                                    SCORE: {res.score}
-                                                                                                </div>
-                                                                                            </div>
-                                                                                            <div className="flex justify-between items-start mb-1">
-                                                                                                <div className="flex items-center gap-2">
-                                                                                                    <span className="text-sm font-black text-white tracking-tight">{res.symbol}</span>
-                                                                                                    <span className="text-[9px] bg-[#131722] px-1.5 py-0.5 rounded text-tvTextMuted border border-tvBorder font-mono">{res.interval}</span>
-                                                                                                </div>
-                                                                                                <span className={`text-[9px] px-2 py-0.5 rounded font-black uppercase tracking-wider mr-24 ${res.type === 'BUY' ? 'bg-[#C6FF0020] text-[#C6FF00] border border-[#C6FF0050]' : 'bg-[#9C27B020] text-[#9C27B0] border border-[#9C27B050]'}`}>{res.type}</span>
-                                                                                            </div>
-                                                                                            <div className="flex flex-wrap gap-1 mt-2">
-                                                                                                {res.confluence.map((c, idx) => (
-                                                                                                    <span key={idx} className="text-[8px] text-gray-300 bg-[#131722] px-1.5 py-0.5 rounded border border-[#2a2e39] uppercase tracking-wide">{c}</span>
-                                                                                                ))}
-                                                                                            </div>
-                                                                                            {(res.slPct != null || res.tpPct != null || res.kellySuggestionUSDT != null) && (
-                                                                                                <div
-                                                                                                    className="flex items-center gap-2 mt-1.5 text-[8px] font-mono"
-                                                                                                    title={`SL/TP Adaptativo por ATR (${res.volTier ?? ''}) — ${res.atrPct != null ? `ATR ${res.atrPct.toFixed(2)}%` : ''}\n\nSL: Stop Loss adaptativo ao regime de volatilidade\nTP: Take Profit alvo\nPosição: tamanho para arriscar 1% do capital`}
-                                                                                                >
-                                                                                                    {res.slPct != null && (
-                                                                                                        <span className="text-red-400 bg-red-900/20 px-1.5 py-0.5 rounded border border-red-900/30">SL -{res.slPct.toFixed(1)}%</span>
-                                                                                                    )}
-                                                                                                    {res.tpPct != null && (
-                                                                                                        <span className="text-[#089981] bg-[#089981]/10 px-1.5 py-0.5 rounded border border-[#089981]/30">TP +{res.tpPct.toFixed(1)}%</span>
-                                                                                                    )}
-                                                                                                    {res.kellySuggestionUSDT != null && res.kellySuggestionUSDT > 0 && (
-                                                                                                        <span className="text-yellow-400 bg-yellow-900/10 px-1.5 py-0.5 rounded border border-yellow-900/30">~${res.kellySuggestionUSDT} pos.</span>
-                                                                                                    )}
-                                                                                                </div>
-                                                                                            )}
-                                                                                            <div className="flex justify-end mt-1.5 gap-2">
-                                                                                                <button
-                                                                                                    onClick={(e) => {
-                                                                                                        e.stopPropagation();
-                                                                                                        handleOpenExplanation(res);
-                                                                                                    }}
-                                                                                                    className="text-[8px] bg-blue-500/10 border border-blue-500/40 text-blue-400 px-2 py-0.5 rounded hover:bg-blue-500/20 transition-colors font-bold"
-                                                                                                >
-                                                                                                    Explicação
-                                                                                                </button>
-                                                                                                <button
-                                                                                                    onClick={(e) => {
-                                                                                                        e.stopPropagation();
-                                                                                                        handleOpenSymbol(res.symbol, res.interval);
-                                                                                                    }}
-                                                                                                    className="text-[8px] bg-[#2a2e39] border border-[#3a3e49] text-tvTextMuted px-2 py-0.5 rounded hover:text-white transition-colors font-bold"
-                                                                                                >
-                                                                                                    Gráfico
-                                                                                                </button>
-                                                                                                <button
-                                                                                                    onClick={(e) => {
-                                                                                                        e.stopPropagation();
-                                                                                                        addTrade(res.symbol, res.type, res.price, res.interval, res.score, res.price * 0.015, defaultLeverage, defaultCapital, {
-                                                                                                            type: 'SCANNER',
-                                                                                                            indicator: res.indicator,
-                                                                                                            confluence: res.confluence,
-                                                                                                            score: res.score,
-                                                                                                            regime: res.regime,
-                                                                                                            regimeConfidence: res.regimeConfidence,
-                                                                                                            slPct: res.slPct,
-                                                                                                            tpPct: res.tpPct,
-                                                                                                            atrPct: res.atrPct,
-                                                                                                            kellySuggestionUSDT: res.kellySuggestionUSDT,
-                                                                                                            indicatorSnapshot: res.indicatorSnapshot,
-                                                                                                        });
-                                                                                                    }}
-                                                                                                    className="text-[8px] bg-[#089981]/10 border border-[#089981]/40 text-[#089981] px-2 py-0.5 rounded hover:bg-[#089981]/20 transition-colors font-bold"
-                                                                                                >
-                                                                                                    + Acompanhar
-                                                                                                </button>
-                                                                                            </div>
-                                                                                        </div>
-                                                                                        {/* Matrix Extension */}
-                                                                                        {matrixData && (
-                                                                                            <div className="bg-[#0a0b10] border-l-2 border-[#C6FF00] mx-1 mt-1 p-2 animate-fade-in relative rounded">
-                                                                                                {matrixData.loading ? (
-                                                                                                    <div className="flex justify-center items-center py-1 gap-2">
-                                                                                                        <span className="w-3 h-3 border-2 border-[#00E5FF] border-t-transparent rounded-full animate-spin"></span>
-                                                                                                        <span className="text-[8px] text-tvTextMuted uppercase">Carregando Matrix...</span>
-                                                                                                    </div>
-                                                                                                ) : (
-                                                                                                    <div className="flex justify-between items-center">
-                                                                                                        {['15m', '1h', '4h', '1d'].map((tf) => (
-                                                                                                            <div key={tf} className="flex flex-col items-center gap-1">
-                                                                                                                {/* @ts-ignore */}
-                                                                                                                {getMatrixIcon(matrixData.timeframes[tf])}
-                                                                                                                <span className="text-[8px] font-bold text-tvTextMuted">{tf}</span>
-                                                                                                            </div>
-                                                                                                        ))}
-                                                                                                        <div className="flex flex-col items-end">
-                                                                                                            <span className={`text-[10px] font-black ${matrixData.score >= 50 ? 'text-[#C6FF00]' : 'text-tvTextMuted'}`}>{matrixData.score}</span>
-                                                                                                            <span className="text-[7px] text-tvTextMuted uppercase">Score</span>
-                                                                                                        </div>
-                                                                                                    </div>
-                                                                                                )}
-                                                                                            </div>
-                                                                                        )}
-                                                                                    </div>
-                                                                                )
-                                                                            })
-                                                                        )
-                                                                    )}
-                                                                    {/* MATRIX RESULTS Logic */}
-                                                                    {scannerMode === 'MATRIX' && (
-                                                                        matrixResults.length === 0 ? (
-                                                                            <div className="flex flex-col items-center justify-center h-full opacity-30 text-center p-4">
-                                                                                {isScanning ? (
-                                                                                    <div className="flex flex-col items-center gap-2"><span className="w-8 h-8 border-2 border-[#00E5FF] border-t-transparent rounded-full animate-spin"></span><p className="text-[10px] uppercase tracking-wide">Construindo Matrix...</p></div>
-                                                                                ) : (
-                                                                                    <><p className="text-[10px] uppercase tracking-wide">Nenhum resultado</p><button onClick={() => setScannerView('CONFIG')} className="mt-2 text-[#00E5FF] text-[10px] underline">Voltar</button></>
-                                                                                )}
-                                                                            </div>
-                                                                        ) : (
-                                                                                <div className="flex flex-col gap-1">
-                                                                                    <div className="flex justify-between items-center px-2 py-1 text-[8px] uppercase font-bold text-tvTextMuted border-b border-[#2a2e39]">
-                                                                                        <span className="w-16">Ativo</span>
-                                                                                        <span className="w-8 text-center">15m</span>
-                                                                                        <span className="w-8 text-center">1H</span>
-                                                                                        <span className="w-8 text-center">4H</span>
-                                                                                        <span className="w-8 text-center">1D</span>
-                                                                                    </div>
-                                                                                    {matrixResults.map((row, i) => (
-                                                                                        <div key={i} className="flex flex-col border-b border-[#1e222d] hover:bg-[#2a2e39] transition-colors animate-fade-in group relative">
-                                                                                            <div 
-                                                                                                onClick={() => handleOpenSymbol(row.symbol, '15m')}
-                                                                                                className="flex justify-between items-center px-2 py-3 cursor-pointer"
-                                                                                            >
-                                                                                                <div className="absolute left-0 bottom-0 h-[2px] bg-[#C6FF00] opacity-50 transition-all" style={{ width: `${((row.score as number) / 200) * 100}%` }}></div>
-                                                                                                <div className="w-16 flex flex-col">
-                                                                                                    <span className="text-[10px] font-bold text-white group-hover:text-[#C6FF00] transition-colors">{row.symbol.replace('USDT', '')}</span>
-                                                                                                    <button 
-                                                                                                        onClick={(e) => {
-                                                                                                            e.stopPropagation();
-                                                                                                            handleOpenExplanation({
-                                                                                                                    symbol: row.symbol,
-                                                                                                                    type: (row.score as number) > 0 ? 'BUY' : 'SELL',
-                                                                                                                    strength: Math.abs(row.score as number) > 100 ? 'STRONG' : 'MEDIUM',
-                                                                                                                    indicator: 'MATRIX CONVERGENCE',
-                                                                                                                    price: row.price || 0,
-                                                                                                                    time: Date.now(),
-                                                                                                                    interval: 'MATRIX',
-                                                                                                                    confluence: Object.entries(row.timeframes)
-                                                                                                                        .filter(([_, v]) => v !== 0)
-                                                                                                                        .map(([tf, v]) => `${tf}: ${(v as number) > 0 ? 'COMPRA' : 'VENDA'}`),
-                                                                                                                    score: Math.min(Math.abs(row.score as number), 100),
-                                                                                                                    regime: row.regime
-                                                                                                                });
-                                                                                                        }}
-                                                                                                        className="text-[6px] text-blue-400 hover:text-white underline text-left mt-0.5"
-                                                                                                    >
-                                                                                                        DETALHES
-                                                                                                    </button>
-                                                                                                </div>
-                                                                                                <div className="w-8 flex justify-center">{getMatrixIcon(row.timeframes['15m'])}</div>
-                                                                                                <div className="w-8 flex justify-center">{getMatrixIcon(row.timeframes['1h'])}</div>
-                                                                                                <div className="w-8 flex justify-center">{getMatrixIcon(row.timeframes['4h'])}</div>
-                                                                                                <div className="w-8 flex justify-center">{getMatrixIcon(row.timeframes['1d'])}</div>
-                                                                                            </div>
-                                                                                        </div>
-                                                                                    ))}
-                                                                                </div>
-                                                                        )
-                                                                    )}
-                                                                </div>
-                                                            </div>
-                                                        )}
-                                                    </>
-                                                )}
-                                            </div>
-                                        )}
                                     </div>
                                 )}
 
@@ -2344,7 +1716,15 @@ const App: React.FC = () => {
                                 {/* BACKTEST / STRATEGY LAB TAB */}
                                 {sidebarTab === 'BACKTEST' && (
                                     <div className="flex flex-col h-full animate-fade-in">
-                                        <BacktestPanel symbol={activeTab.symbol} watchlist={watchlist} />
+                                        <BacktestPanel
+                                            symbol={activeTab.symbol}
+                                            watchlist={watchlist}
+                                            onOpenSymbol={handleOpenSymbol}
+                                            onAddTrade={(symbol, type, interval, score) => {
+                                                const price = currentPrice || 0;
+                                                addTrade(symbol, type, price, interval, score, price * 0.015, defaultLeverage, defaultCapital);
+                                            }}
+                                        />
                                     </div>
                                 )}
 
@@ -2430,16 +1810,6 @@ const App: React.FC = () => {
                         <button
                             onClick={() => {
                                 setContextMenu({ ...contextMenu, visible: false });
-                                toggleMatrixAnalysis(contextMenu.symbol);
-                            }}
-                            className="w-full text-left px-3 py-2 text-xs text-tvText hover:bg-[#C6FF00] hover:text-black transition-colors flex items-center gap-2"
-                        >
-                            <span className={`w-2 h-2 rounded-full ${activeMatrixCards[contextMenu.symbol] ? 'bg-red-500' : 'bg-[#00E5FF]'}`}></span>
-                            {activeMatrixCards[contextMenu.symbol] ? 'Ocultar Matrix' : 'Exibir Matrix'}
-                        </button>
-                        <button
-                            onClick={() => {
-                                setContextMenu({ ...contextMenu, visible: false });
                                 toggleVolumeAnalysis(contextMenu.symbol);
                             }}
                             className="w-full text-left px-3 py-2 text-xs text-tvText hover:bg-[#ffffff] hover:text-black transition-colors flex items-center gap-2"
@@ -2468,9 +1838,6 @@ const App: React.FC = () => {
                     if (tab === 'LIST') {
                         setSidebarTab('MARKET');
                         setShowRightPanel(false); // Mobile List is now full screen
-                    } else if (tab === 'SCANNER') {
-                        setSidebarTab('SCANNER');
-                        setShowRightPanel(false); // Mobile Scanner is now full screen
                     } else if (tab === 'CHART') {
                         setShowRightPanel(false);
                     }
@@ -2503,15 +1870,6 @@ const App: React.FC = () => {
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                             </svg>
                             <span className="text-sm text-white">Buscar Ativo</span>
-                        </button>
-                        <button
-                            onClick={() => { setScannerView('CONFIG'); setSidebarTab('SCANNER'); setShowRightPanel(true); setMobileMenuOpen(false); }}
-                            className="flex items-center gap-3 px-4 py-3 bg-[#1e222d] rounded-lg border border-tvBorder hover:border-[#D500F9] transition-colors"
-                        >
-                            <svg className="w-5 h-5 text-[#D500F9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
-                            </svg>
-                            <span className="text-sm text-white">Scanner</span>
                         </button>
                     </div>
 

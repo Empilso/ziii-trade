@@ -3,7 +3,12 @@ import { useBacktest, BacktestResult, BatchLeaderRow, SortKey, coverageDaysFor }
 import { STRATEGY_LIST, StrategyType, StrategyParams, KIM_DEFAULTS } from '../utils/strategies';
 import { runMonteCarlo, MonteCarloResult, runBootstrapPValue, BootstrapResult } from '../utils/riskEngine';
 
-interface Props { symbol: string; watchlist?: { symbol: string }[]; }
+interface Props {
+    symbol: string;
+    watchlist?: { symbol: string }[];
+    onOpenSymbol?: (symbol: string, interval: string) => void;
+    onAddTrade?: (symbol: string, type: 'BUY' | 'SELL', interval: string, score: number) => void;
+}
 
 const fmt = (n: number, d = 1) => n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
 const fmtDate = (ts: number) => new Date(ts).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: '2-digit' });
@@ -195,8 +200,10 @@ const TradeRow = ({ t, i }: { t: any; i: number }) => (
 );
 
 // ─── Main result card ─────────────────────────────────────────────────────────
-const ResultCard = ({ r, rank, expanded, onToggle }: {
+const ResultCard = ({ r, rank, expanded, onToggle, onOpen, onTrack }: {
     r: BacktestResult; rank: number; expanded: boolean; onToggle: () => void;
+    onOpen?: () => void;
+    onTrack?: (type: 'BUY' | 'SELL') => void;
 }) => {
     const s = r.summary;
     const rel = RELIABILITY_CONFIG[r.reliability];
@@ -264,6 +271,37 @@ const ResultCard = ({ r, rank, expanded, onToggle }: {
                     <div className="bg-[#F23645] h-full flex-1" />
                 </div>
             </button>
+
+            {/* Action buttons */}
+            {(onOpen || onTrack) && (
+                <div className="flex gap-1.5 px-3 pb-2.5 bg-[#1e222d]">
+                    {onOpen && (
+                        <button
+                            onClick={onOpen}
+                            className="flex-1 py-1.5 rounded-lg bg-[#131722] border border-[#2a2e39] text-[9px] font-bold text-[#787b86] hover:text-white hover:border-[#3a3e49] transition-colors flex items-center justify-center gap-1"
+                        >
+                            <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" /></svg>
+                            Ver Gráfico
+                        </button>
+                    )}
+                    {onTrack && (
+                        <>
+                            <button
+                                onClick={() => onTrack('BUY')}
+                                className="flex-1 py-1.5 rounded-lg bg-[#089981]/15 border border-[#089981]/40 text-[9px] font-bold text-[#089981] hover:bg-[#089981]/25 transition-colors flex items-center justify-center gap-1"
+                            >
+                                ▲ Acompanhar Long
+                            </button>
+                            <button
+                                onClick={() => onTrack('SELL')}
+                                className="flex-1 py-1.5 rounded-lg bg-[#F23645]/15 border border-[#F23645]/40 text-[9px] font-bold text-[#F23645] hover:bg-[#F23645]/25 transition-colors flex items-center justify-center gap-1"
+                            >
+                                ▼ Short
+                            </button>
+                        </>
+                    )}
+                </div>
+            )}
 
             {/* Expanded detail */}
             {expanded && (
@@ -473,13 +511,15 @@ const RELIABILITY_BADGE: Record<BatchLeaderRow['reliability'], { label: string; 
     INSUFFICIENT: { label: 'Inv', color: 'text-[#F23645]' },
 };
 
-const BacktestPanel: React.FC<Props> = ({ symbol: defaultSymbol, watchlist = [] }) => {
+type IndicatorTab = 'ALL' | '1' | '2' | '3+';
+
+const BacktestPanel: React.FC<Props> = ({ symbol: defaultSymbol, watchlist = [], onOpenSymbol, onAddTrade }) => {
     const { results, isRunning, progress, log, sortKey, runAll, runCombo, applySort, batchResults, isBatchRunning, batchProgress, batchLog, runBatch, stopBatch } = useBacktest();
     const [customSymbol, setCustomSymbol] = useState('');
     const [candleLimit, setCandleLimit] = useState(1000);
     const [selectedTFs, setSelectedTFs] = useState<string[]>(['15m', '1h', '4h', '1d']);
     const [selectedStrategies, setSelectedStrategies] = useState<StrategyType[]>(
-        ['MOMENTUM', 'BREAKOUT', 'SQUEEZE']
+        ['KIM_MASTER', 'BREAKOUT', 'SQUEEZE']
     );
     const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
     const [showConfig, setShowConfig] = useState(true);
@@ -487,6 +527,13 @@ const BacktestPanel: React.FC<Props> = ({ symbol: defaultSymbol, watchlist = [] 
     const [lookback, setLookback] = useState(3);
     const [strategyParams, setStrategyParams] = useState<Partial<Record<StrategyType, Partial<StrategyParams>>>>({});
     const [expandedParamsId, setExpandedParamsId] = useState<StrategyType | null>(null);
+    const [indicatorTab, setIndicatorTab] = useState<IndicatorTab>('ALL');
+
+    const strategyIndicatorCount = useMemo(() => {
+        const map = new Map<string, number>();
+        for (const s of STRATEGY_LIST) map.set(s.id, s.indicators.length);
+        return map;
+    }, []);
 
     const updateParam = (id: StrategyType, key: keyof StrategyParams, val: number) =>
         setStrategyParams(prev => ({ ...prev, [id]: { ...prev[id], [key]: val } }));
@@ -517,6 +564,17 @@ const BacktestPanel: React.FC<Props> = ({ symbol: defaultSymbol, watchlist = [] 
 
     const highResults = useMemo(() => results.filter(r => r.reliability === 'HIGH' || r.reliability === 'MEDIUM'), [results]);
     const insufficientCount = useMemo(() => results.filter(r => r.reliability === 'INSUFFICIENT').length, [results]);
+
+    const filteredResults = useMemo(() => {
+        if (indicatorTab === 'ALL') return results;
+        return results.filter(r => {
+            const count = strategyIndicatorCount.get(r.strategyId) ?? 0;
+            if (indicatorTab === '1') return count <= 1;
+            if (indicatorTab === '2') return count === 2;
+            if (indicatorTab === '3+') return count >= 3;
+            return true;
+        });
+    }, [results, indicatorTab, strategyIndicatorCount]);
 
     return (
         <div className="flex flex-col h-full text-[#d1d4dc] bg-[#131722]">
@@ -853,12 +911,29 @@ const BacktestPanel: React.FC<Props> = ({ symbol: defaultSymbol, watchlist = [] 
                                 <span className="text-[#F23645]">{insufficientCount} inválidos</span>
                             )}
                         </div>
-                        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar mb-2">
                             <span className="text-[9px] text-[#787b86] whitespace-nowrap shrink-0">Ordenar:</span>
                             {SORT_OPTIONS.map(o => (
                                 <button key={o.key} onClick={() => applySort(o.key)}
                                     className={`px-2.5 py-1 rounded-lg text-[9px] font-bold whitespace-nowrap transition-colors ${sortKey === o.key ? 'bg-[#C6FF00] text-black' : 'bg-[#2a2e39] text-[#787b86] hover:text-white'}`}>
                                     {o.label}
+                                </button>
+                            ))}
+                        </div>
+                        {/* Indicator count tabs */}
+                        <div className="flex rounded-lg overflow-hidden border border-[#2a2e39] text-[9px] font-bold">
+                            {([
+                                { key: 'ALL' as IndicatorTab,  label: 'Todos' },
+                                { key: '1'   as IndicatorTab,  label: '≤1 Indicador' },
+                                { key: '2'   as IndicatorTab,  label: '2 Indicadores' },
+                                { key: '3+'  as IndicatorTab,  label: '3+ Indicadores' },
+                            ] as { key: IndicatorTab; label: string }[]).map(t => (
+                                <button
+                                    key={t.key}
+                                    onClick={() => setIndicatorTab(t.key)}
+                                    className={`flex-1 py-1.5 transition-colors whitespace-nowrap ${indicatorTab === t.key ? 'bg-[#C6FF00] text-black' : 'bg-[#1e222d] text-[#787b86] hover:text-white'}`}
+                                >
+                                    {t.label}
                                 </button>
                             ))}
                         </div>
@@ -880,13 +955,21 @@ const BacktestPanel: React.FC<Props> = ({ symbol: defaultSymbol, watchlist = [] 
                             </div>
                         )}
 
-                        {results.map((r, i) => (
+                        {results.length > 0 && filteredResults.length === 0 && (
+                            <div className="text-center py-8 text-[11px] text-[#787b86]">
+                                Nenhum resultado para este filtro.
+                            </div>
+                        )}
+
+                        {filteredResults.map((r, i) => (
                             <React.Fragment key={`${r.strategyId}-${r.timeframe}`}>
                                 <ResultCard
                                     r={r}
                                     rank={i + 1}
                                     expanded={expandedIdx === i}
                                     onToggle={() => setExpandedIdx(expandedIdx === i ? null : i)}
+                                    onOpen={onOpenSymbol ? () => onOpenSymbol(activeSymbol, r.timeframe) : undefined}
+                                    onTrack={onAddTrade ? (type) => onAddTrade(activeSymbol, type, r.timeframe, r.score) : undefined}
                                 />
                             </React.Fragment>
                         ))}

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { idbGet, idbSet } from '../services/idbCache';
+import { idb } from '../services/idbCache';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -110,7 +110,7 @@ export function useMacroContext(): MacroContext & { refresh: () => void } {
     // 1. Verificar cache IDB
     if (!force) {
       try {
-        const cached = await idbGet<MacroContext>(IDB_KEY, 'macro');
+        const cached = await idb.macro.get<MacroContext>(IDB_KEY);
         if (cached && Date.now() - cached.updatedAt < CACHE_TTL_MS) {
           setData({ ...cached, loading: false, error: null });
           return;
@@ -146,7 +146,7 @@ export function useMacroContext(): MacroContext & { refresh: () => void } {
         btcDominance = cgJson?.data?.market_cap_percentage?.btc ?? 0;
         // CoinGecko não fornece delta 24h direto → usamos dados anteriores do cache se disponíveis
         try {
-          const prev = await idbGet<MacroContext>(IDB_KEY, 'macro');
+          const prev = await idb.macro.get<MacroContext>(IDB_KEY);
           if (prev && prev.btcDominance > 0) {
             btcDominanceDelta = btcDominance - prev.btcDominance;
           }
@@ -186,7 +186,7 @@ export function useMacroContext(): MacroContext & { refresh: () => void } {
       setData(result);
 
       // Salvar no cache IDB
-      try { await idbSet(IDB_KEY, result, 'macro'); } catch { /* ignore */ }
+      try { await idb.macro.set(IDB_KEY, result); } catch { /* ignore */ }
 
     } catch (err: unknown) {
       if (err instanceof Error && err.name === 'AbortError') return;

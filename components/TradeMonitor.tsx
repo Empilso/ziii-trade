@@ -18,7 +18,11 @@ interface Props {
     onViewChart?: (trade: TrackedTrade) => void;
 }
 
-const fmt = (n: number, d = 2) => n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+const fmt = (n: unknown, d = 2): string => {
+    const v = Number(n);
+    if (!isFinite(v)) return '---';
+    return v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+};
 
 const getVolumeRvolDot = (rvol: number) => {
     if (rvol > 2.5) return 'w-3 h-3 rounded-full bg-[#C6FF00] animate-pulse shadow-[0_0_6px_#C6FF00]';

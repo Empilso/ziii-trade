@@ -40,12 +40,27 @@ export interface TfStats {
 
 const STORAGE_KEY = 'ziii_tracked_trades';
 
+const safeNum = (v: unknown, fallback = 0): number => {
+    const n = Number(v);
+    return isFinite(n) ? n : fallback;
+};
+
 const load = (): TrackedTrade[] => {
     try {
         const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
-        return raw.map((t: TrackedTrade) => ({
-            atrUsed: 0, riskPct: 0, kellyPct: 1, buyPressure: 50,
-            ...t
+        return raw.map((t: any) => ({
+            atrUsed: 0, riskPct: 0, kellyPct: 1,
+            ...t,
+            // garante que campos numéricos críticos nunca são NaN/null/undefined
+            entryPrice:   safeNum(t.entryPrice),
+            currentPrice: safeNum(t.currentPrice, safeNum(t.entryPrice)),
+            sl:           safeNum(t.sl),
+            tp:           safeNum(t.tp),
+            pnlPercent:   safeNum(t.pnlPercent),
+            pnlUsdt:      safeNum(t.pnlUsdt),
+            leverage:     safeNum(t.leverage, 10),
+            capital:      safeNum(t.capital, 100),
+            buyPressure:  safeNum(t.buyPressure, 50),
         }));
     } catch { return []; }
 };
@@ -73,12 +88,22 @@ export const useTrackedTrades = (
     const tradesRef = useRef<TrackedTrade[]>(trades);
     tradesRef.current = trades;
 
-    useEffect(() => { save(trades); }, [trades]);
+    // Debounce localStorage: salva no máximo 1x a cada 2 segundos
+    const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    useEffect(() => {
+        if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = setTimeout(() => { save(trades); }, 2000);
+    }, [trades]);
+
+    // Acumula preços chegando via WS; aplica em lote a cada 500ms
+    type PriceUpdate = { price: number; buyPressure: number };
+    const pendingPricesRef = useRef<Map<string, PriceUpdate>>(new Map());
+    const tickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     // WebSocket combinado Binance
     useEffect(() => {
-        const openTrades = trades.filter(t => t.status === 'OPEN');
-        
+        const openTrades = tradesRef.current.filter(t => t.status === 'OPEN');
+
         const closeWs = (socket: WebSocket | null) => {
             if (!socket) return;
             if (socket.readyState === WebSocket.OPEN) {
@@ -101,6 +126,47 @@ export const useTrackedTrades = (
         let closed = false;
         let retryDelay = 1000;
 
+        const flushPending = () => {
+            if (pendingPricesRef.current.size === 0) return;
+            const updates = new Map<string, PriceUpdate>(pendingPricesRef.current);
+            pendingPricesRef.current.clear();
+
+            const closedTrades: TrackedTrade[] = [];
+            setTrades(prev => {
+                const next = prev.map(t => {
+                    if (t.status !== 'OPEN') return t;
+                    const upd = updates.get(t.symbol);
+                    if (!upd) return t;
+
+                    const { price, buyPressure } = upd;
+                    const priceDiff = t.type === 'BUY'
+                        ? (price - t.entryPrice) / t.entryPrice
+                        : (t.entryPrice - price) / t.entryPrice;
+                    const pnlPercent = priceDiff * 100 * t.leverage;
+                    const pnlUsdt = t.capital * (pnlPercent / 100);
+
+                    let status: TrackedTrade['status'] = 'OPEN';
+                    let exitPrice: number | undefined;
+                    if (t.type === 'BUY') {
+                        if (price <= t.sl) { status = 'LOSS'; exitPrice = t.sl; }
+                        else if (price >= t.tp) { status = 'WIN'; exitPrice = t.tp; }
+                    } else {
+                        if (price >= t.sl) { status = 'LOSS'; exitPrice = t.sl; }
+                        else if (price <= t.tp) { status = 'WIN'; exitPrice = t.tp; }
+                    }
+
+                    const updated: TrackedTrade = {
+                        ...t, currentPrice: price, pnlPercent, pnlUsdt, buyPressure,
+                        ...(status !== 'OPEN' ? { status, exitPrice, exitTime: Date.now() } : {})
+                    };
+                    if (status !== 'OPEN') closedTrades.push(updated);
+                    return updated;
+                });
+                return next;
+            });
+            closedTrades.forEach(t => onClose?.(t));
+        };
+
         const connect = () => {
             if (closed) return;
             const ws = new WebSocket(url);
@@ -113,44 +179,24 @@ export const useTrackedTrades = (
                     const d = msg.data;
                     if (!d || !d.s) return;
 
-                    const symbol = d.s as string;
                     const price = parseFloat(d.c);
-                    const buyVol = parseFloat(d.Q);
-                    const totalVol = parseFloat(d.q);
-                    const buyPressure = totalVol > 0 ? (buyVol / totalVol) * 100 : 50;
+                    // miniTicker não tem Q (taker buy vol) — usa apenas q (total quote vol)
+                    // buyPressure estimado pela relação high-close/range do candle atual
+                    const high = parseFloat(d.h);
+                    const low = parseFloat(d.l);
+                    const range = high - low;
+                    const buyPressure = range > 0 ? ((price - low) / range) * 100 : 50;
 
-                    const closedTrades: TrackedTrade[] = [];
-                    setTrades(prev => {
-                        const next = prev.map(t => {
-                            if (t.symbol !== symbol || t.status !== 'OPEN') return t;
+                    // Acumula — apenas o último preço por símbolo importa
+                    pendingPricesRef.current.set(d.s as string, { price, buyPressure });
 
-                            const priceDiff = t.type === 'BUY'
-                                ? (price - t.entryPrice) / t.entryPrice
-                                : (t.entryPrice - price) / t.entryPrice;
-                            const pnlPercent = priceDiff * 100 * t.leverage;
-                            const pnlUsdt = t.capital * (pnlPercent / 100);
-
-                            let status: TrackedTrade['status'] = 'OPEN';
-                            let exitPrice: number | undefined;
-                            if (t.type === 'BUY') {
-                                if (price <= t.sl) { status = 'LOSS'; exitPrice = t.sl; }
-                                else if (price >= t.tp) { status = 'WIN'; exitPrice = t.tp; }
-                            } else {
-                                if (price >= t.sl) { status = 'LOSS'; exitPrice = t.sl; }
-                                else if (price <= t.tp) { status = 'WIN'; exitPrice = t.tp; }
-                            }
-
-                            const updated: TrackedTrade = {
-                                ...t, currentPrice: price, pnlPercent, pnlUsdt, buyPressure,
-                                ...(status !== 'OPEN' ? { status, exitPrice, exitTime: Date.now() } : {})
-                            };
-                            if (status !== 'OPEN') closedTrades.push(updated);
-                            return updated;
-                        });
-                        return next;
-                    });
-                    // Dispara callbacks fora do setState para evitar side-effects dentro do reducer
-                    closedTrades.forEach(t => onClose?.(t));
+                    // Agenda flush em lote; cancela timer anterior se ainda pendente
+                    if (!tickTimerRef.current) {
+                        tickTimerRef.current = setTimeout(() => {
+                            tickTimerRef.current = null;
+                            flushPending();
+                        }, 500);
+                    }
                 } catch { }
             };
 
@@ -164,8 +210,68 @@ export const useTrackedTrades = (
         };
 
         connect();
-        return () => { closed = true; closeWs(wsRef.current); };
+        return () => {
+            closed = true;
+            closeWs(wsRef.current);
+            if (tickTimerRef.current) { clearTimeout(tickTimerRef.current); tickTimerRef.current = null; }
+        };
     }, [trades.filter(t => t.status === 'OPEN').map(t => t.symbol).sort().join(',')]);
+
+    // REST polling fallback — garante PnL atualizado mesmo se WS falhar
+    const openTradesKey = trades.filter(t => t.status === 'OPEN').map(t => t.symbol).sort().join(',');
+    useEffect(() => {
+        if (!openTradesKey) return;
+        const symbols = openTradesKey.split(',');
+
+        const applyPriceUpdate = (priceMap: Map<string, number>) => {
+            const closedNow: TrackedTrade[] = [];
+            setTrades(prev => {
+                const next = prev.map(t => {
+                    if (t.status !== 'OPEN') return t;
+                    const price = priceMap.get(t.symbol);
+                    if (!price || price === t.currentPrice) return t;
+                    const priceDiff = t.type === 'BUY'
+                        ? (price - t.entryPrice) / t.entryPrice
+                        : (t.entryPrice - price) / t.entryPrice;
+                    const pnlPercent = priceDiff * 100 * t.leverage;
+                    const pnlUsdt = t.capital * (pnlPercent / 100);
+                    let status: TrackedTrade['status'] = 'OPEN';
+                    let exitPrice: number | undefined;
+                    if (t.type === 'BUY') {
+                        if (price <= t.sl) { status = 'LOSS'; exitPrice = t.sl; }
+                        else if (price >= t.tp) { status = 'WIN'; exitPrice = t.tp; }
+                    } else {
+                        if (price >= t.sl) { status = 'LOSS'; exitPrice = t.sl; }
+                        else if (price <= t.tp) { status = 'WIN'; exitPrice = t.tp; }
+                    }
+                    const updated = {
+                        ...t, currentPrice: price, pnlPercent, pnlUsdt,
+                        ...(status !== 'OPEN' ? { status, exitPrice, exitTime: Date.now() } : {})
+                    };
+                    if (status !== 'OPEN') closedNow.push(updated);
+                    return updated;
+                });
+                const changed = next.some((t, i) => t !== prev[i]);
+                return changed ? next : prev;
+            });
+            closedNow.forEach(t => onClose?.(t));
+        };
+
+        const poll = async () => {
+            try {
+                const url = `https://api.binance.com/api/v3/ticker/price?symbols=${encodeURIComponent(JSON.stringify(symbols))}`;
+                const res = await fetch(url);
+                if (!res.ok) return;
+                const data = await res.json() as { symbol: string; price: string }[];
+                const priceMap = new Map<string, number>(data.map(p => [p.symbol, parseFloat(p.price)]));
+                applyPriceUpdate(priceMap);
+            } catch { }
+        };
+
+        poll(); // imediato na montagem
+        const id = setInterval(poll, 5000);
+        return () => clearInterval(id);
+    }, [openTradesKey]);
 
     const addTrade = useCallback(async (
         symbol: string,

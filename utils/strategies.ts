@@ -5,7 +5,6 @@ import {
 } from './indicators';
 
 export type StrategyType =
-    | 'MOMENTUM'
     | 'PULLBACK'
     | 'REVERSION'
     | 'FALSE_BREAK'
@@ -15,9 +14,6 @@ export type StrategyType =
     | 'BREAKOUT'
     | 'INSIDE_BAR'
     | 'ENGULFING'
-    | 'AGULHADA_FULL'
-    | 'TRIX_CROSS'
-    | 'BB_EXPANSION'
     | 'AGULHADA_BB_PULLBACK'
     | 'KIM_MASTER';
 
@@ -112,54 +108,7 @@ const calcStddev = (values: number[], period: number, idx: number): number => {
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// ESTRATÉGIA 1 — AGULHADA DE MOMENTUM (corrigida)
-// ─────────────────────────────────────────────────────────────────────────────
-const strategyMomentum: StrategyDef = {
-    id: 'MOMENTUM',
-    name: 'Agulhada de Momentum',
-    description: 'Explosão de tendência quando médias curtas cruzam perto do zero com ADX crescente e volume confirmando. ATR real para SL/TP adaptativos.',
-    indicators: ['Didi', 'ADX', 'BB'],
-    prepareIndicators: (candles, volume) => ({
-        didi:   calculateDidiIndex(candles),
-        adx:    calculateADX(candles, 14),
-        atr:    calcATR(candles, 14),
-        volRaw: volume.map((v: any) => typeof v === 'number' ? v : v.value),
-        volSMA: calculateVolumeSMA(volume, 20),
-    }),
-    checkSignal: (i, candles, { didi, adx, atr, volRaw, volSMA }) => {
-        if (i < 22) return null;
-        const mc = didi.rawShort[i], ml = didi.rawLong[i];
-        const pmc = didi.rawShort[i - 1], pml = didi.rawLong[i - 1];
-        if (isNaN(mc) || isNaN(ml)) return null;
-
-        const isBuy  = pmc <= pml && mc > ml;
-        const isSell = pmc >= pml && mc < ml;
-        if (!isBuy && !isSell) return null;
-
-        // ADX > 20 e crescendo (tendência viva, não apenas forte)
-        if (adx.rawAdx[i] < 20) return null;
-        if (adx.rawAdx[i] < adx.rawAdx[i - 2]) return null;
-
-        // Threshold adaptativo: agulhada válida quando mc está dentro de 1.2× ATR do zero
-        const threshold = atr[i] * 1.2;
-        if (Math.abs(mc) > threshold) return null;
-
-        // Volume acima da média (confirmação de força)
-        if (volRaw[i] < volSMA[i] * 1.0) return null; // pelo menos na média
-
-        const close = candles[i].close;
-        const a = atr[i] > 0 ? atr[i] : close * 0.012;
-        return {
-            type:       isBuy ? 'BUY' : 'SELL',
-            price:      close,
-            stopLoss:   isBuy ? close - a * 2.0 : close + a * 2.0,
-            takeProfit: isBuy ? close + a * 3.5 : close - a * 3.5,
-        };
-    },
-};
-
-// ─────────────────────────────────────────────────────────────────────────────
-// ESTRATÉGIA 2 — PULLBACK EM TENDÊNCIA (corrigida)
+// ESTRATÉGIA 1 — PULLBACK EM TENDÊNCIA
 // ─────────────────────────────────────────────────────────────────────────────
 const strategyPullback: StrategyDef = {
     id: 'PULLBACK',
@@ -195,7 +144,7 @@ const strategyPullback: StrategyDef = {
                     type:       'BUY',
                     price:      c.close,
                     stopLoss:   e50 - a * 0.5,
-                    takeProfit: c.close + a * 3.5,
+                    takeProfit: c.close + a * 4.0,
                 };
             }
         }
@@ -210,7 +159,7 @@ const strategyPullback: StrategyDef = {
                     type:       'SELL',
                     price:      c.close,
                     stopLoss:   e50 + a * 0.5,
-                    takeProfit: c.close - a * 3.5,
+                    takeProfit: c.close - a * 4.0,
                 };
             }
         }
@@ -237,13 +186,13 @@ const strategyReversion: StrategyDef = {
         const a = atr[i] > 0 ? atr[i] : c.close * 0.01;
         const rsiNow = rsi[i];
 
-        // Venda por exaustão: RSI > 75, candle anterior fora da banda superior, atual fechou dentro
-        if (rsiNow > 75 && p.close > bb.rawUpper[i - 1] && c.close < bb.rawUpper[i]) {
+        // Venda por exaustão: RSI > 70, candle anterior fora da banda superior, atual fechou dentro
+        if (rsiNow > 70 && p.close > bb.rawUpper[i - 1] && c.close < bb.rawUpper[i]) {
             // Divergência bearish bônus: RSI caindo enquanto preço subiu nos últimos 5 candles
             const priceUp = c.close > candles[i - 5].close;
             const rsiDown = rsi[i] < rsi[i - 5];
             const bonus = priceUp && rsiDown; // divergência = setup mais forte
-            if (!bonus && rsiNow < 78) return null; // sem divergência exige RSI mais extremo
+            if (!bonus && rsiNow < 73) return null; // sem divergência exige RSI mais extremo
             return {
                 type:       'SELL',
                 price:      c.close,
@@ -252,12 +201,12 @@ const strategyReversion: StrategyDef = {
             };
         }
 
-        // Compra por exaustão: RSI < 25, candle anterior fora da banda inferior, atual fechou dentro
-        if (rsiNow < 25 && p.close < bb.rawLower[i - 1] && c.close > bb.rawLower[i]) {
+        // Compra por exaustão: RSI < 30, candle anterior fora da banda inferior, atual fechou dentro
+        if (rsiNow < 30 && p.close < bb.rawLower[i - 1] && c.close > bb.rawLower[i]) {
             const priceDown = c.close < candles[i - 5].close;
             const rsiUp = rsi[i] > rsi[i - 5];
             const bonus = priceDown && rsiUp;
-            if (!bonus && rsiNow > 22) return null;
+            if (!bonus && rsiNow > 27) return null;
             return {
                 type:       'BUY',
                 price:      c.close,
@@ -362,7 +311,7 @@ const strategyVolumeSpike: StrategyDef = {
                 type:       'SELL',
                 price:      c.close,
                 stopLoss:   c.high + a * 0.3,
-                takeProfit: c.close - upperWick * 1.8,
+                takeProfit: c.close - upperWick * 2.5,
             };
         }
 
@@ -372,7 +321,7 @@ const strategyVolumeSpike: StrategyDef = {
                 type:       'BUY',
                 price:      c.close,
                 stopLoss:   c.low - a * 0.3,
-                takeProfit: c.close + lowerWick * 1.8,
+                takeProfit: c.close + lowerWick * 2.5,
             };
         }
         return null;
@@ -554,8 +503,8 @@ const strategyBreakout: StrategyDef = {
             return {
                 type:       'BUY',
                 price:      c.close,
-                stopLoss:   recentHigh - a * 0.5,
-                takeProfit: c.close + a * 3.5,
+                stopLoss:   recentHigh - a * 0.3,
+                takeProfit: c.close + a * 5.0,
             };
         }
 
@@ -564,8 +513,8 @@ const strategyBreakout: StrategyDef = {
             return {
                 type:       'SELL',
                 price:      c.close,
-                stopLoss:   recentLow + a * 0.5,
-                takeProfit: c.close - a * 3.5,
+                stopLoss:   recentLow + a * 0.3,
+                takeProfit: c.close - a * 5.0,
             };
         }
         return null;
@@ -665,7 +614,7 @@ const strategyEngulfing: StrategyDef = {
                 type:       'BUY',
                 price:      curr.close,
                 stopLoss:   curr.low - a * 0.3,
-                takeProfit: curr.close + currBody * 2.5,
+                takeProfit: curr.close + currBody * 3.0,
             };
         }
 
@@ -674,7 +623,7 @@ const strategyEngulfing: StrategyDef = {
                 type:       'SELL',
                 price:      curr.close,
                 stopLoss:   curr.high + a * 0.3,
-                takeProfit: curr.close - currBody * 2.5,
+                takeProfit: curr.close - currBody * 3.0,
             };
         }
         return null;
@@ -723,208 +672,7 @@ const calcStochastic = (candles: CandleData[], period = 8, smooth = 3): { k: num
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// ESTRATÉGIA 11 — AGULHADA DIDI COMPLETA
-// Regras fiéis ao método Kim Paloschi / Didi Aguiar:
-//   Presidende (ADX 8p): ADX > 32 OU crescente  →  COM tendência
-//   Agulhada Didi (3/8/20): cruzamento perto do zero → entra na 2ª barra após
-//   Bollinger 8/2: boca abrindo confirma o timing de entrada
-//   TRIX 9/4: mesma direção como filtro extra
-//   IFR 7p: evita zonas extremas (não é para divergência aqui)
-// ─────────────────────────────────────────────────────────────────────────────
-const strategyAgulhadaFull: StrategyDef = {
-    id: 'AGULHADA_FULL',
-    name: 'Agulhada Didi Completa',
-    description: 'ADX(8) mostra que há tendência → Agulhada Didi cruza perto do zero (início de impulso) → Bandas de Bollinger(8) abrindo como "boca de jacaré" (volatilidade entrando) → TRIX(9) no mesmo sentido (momentum confirmando) → IFR(7) fora de zona extrema. Entra na 2ª barra após o cruzamento.',
-    indicators: ['Didi', 'ADX', 'TRIX', 'BB', 'IFR'],
-    defaultParams: { adxPeriod: 8, bbPeriod: 8, bbDev: 2, trixPeriod: 9, trixSignal: 4, rsiPeriod: 7 },
-    prepareIndicators: (candles, _volume, params) => {
-        const p = { ...KIM_DEFAULTS, ...params };
-        return {
-            didi: calculateDidiIndex(candles),
-            adx:  calculateADX(candles, p.adxPeriod),
-            trix: calcTrixRaw(candles, p.trixPeriod, p.trixSignal),
-            bb:   calculateBollingerBands(candles, p.bbPeriod, p.bbDev),
-            rsi:  calcRSIArr(candles, p.rsiPeriod),
-            atr:  calcATR(candles, 14),
-        };
-    },
-    checkSignal: (i, candles, { didi, adx, trix, bb, rsi, atr }) => {
-        if (i < 35) return null;
-        const c = candles[i];
-        const a = atr[i] > 0 ? atr[i] : c.close * 0.012;
-
-        // ── 1. PRESIDENTE — lógica exata Kim Paloschi ───────────────────────
-        // SEM tendência: ADX abaixo de ambos AD+/AD−  OU  (ADX ≤ 32 E decrescente)
-        const adxNow  = adx.rawAdx[i]     ?? 0;
-        const adxPrev = adx.rawAdx[i - 1] ?? 0;
-        const pdiNow  = adx.rawPdi[i]     ?? 0;
-        const ndiNow  = adx.rawNdi[i]     ?? 0;
-        const adxBelowBoth = adxNow < pdiNow && adxNow < ndiNow;
-        const adxFalling   = adxNow < adxPrev;
-        if (adxBelowBoth || (adxNow <= 32 && adxFalling)) return null;
-
-        // ── 2. AGULHADA DIDI — cruzamento ocorreu na barra i-1 (2ª barra = i) ──
-        // rawShort = SMA(3) − SMA(8)  /  rawLong = SMA(20) − SMA(8)
-        const mc1 = didi.rawShort[i - 1], ml1 = didi.rawLong[i - 1];
-        const mc2 = didi.rawShort[i - 2], ml2 = didi.rawLong[i - 2];
-        if (isNaN(mc1) || isNaN(ml1) || isNaN(mc2) || isNaN(ml2)) return null;
-
-        const didiBuy  = mc2 <= ml2 && mc1 > ml1;
-        const didiSell = mc2 >= ml2 && mc1 < ml1;
-        if (!didiBuy && !didiSell) return null;
-
-        // Perto do zero: agulhada verdadeira
-        const threshold = a * 2.0;
-        if (Math.abs(mc2) > threshold || Math.abs(ml2) > threshold) return null;
-
-        // AD+/AD− confirma a direção do sinal (Kim: DI dominante deve concordar)
-        if (didiBuy  && pdiNow < ndiNow) return null;
-        if (didiSell && ndiNow < pdiNow) return null;
-
-        // ── 3. BB 8/2 — boca de jacaré abrindo ───────────────────────────────
-        const w0 = (bb.rawUpper[i]     ?? 0) - (bb.rawLower[i]     ?? 0);
-        const w1 = (bb.rawUpper[i - 1] ?? 0) - (bb.rawLower[i - 1] ?? 0);
-        if (w0 <= w1 * 1.002) return null;
-
-        // ── 4. TRIX 9/4 — direção concordando ────────────────────────────────
-        const tx  = trix.trix[i],     sig  = trix.signal[i];
-        const trixBull = !isNaN(tx) && !isNaN(sig) && tx > sig;
-        const trixBear = !isNaN(tx) && !isNaN(sig) && tx < sig;
-
-        // ── 5. IFR 7p — zona não extrema ─────────────────────────────────────
-        const rsiBuy  = rsi[i] > 25 && rsi[i] < 70;
-        const rsiSell = rsi[i] < 75 && rsi[i] > 30;
-
-        if (didiBuy  && trixBull && rsiBuy) {
-            return { type: 'BUY',  price: c.close, stopLoss: c.close - a * 2.0, takeProfit: c.close + a * 4.5 };
-        }
-        if (didiSell && trixBear && rsiSell) {
-            return { type: 'SELL', price: c.close, stopLoss: c.close + a * 2.0, takeProfit: c.close - a * 4.5 };
-        }
-        return null;
-    },
-};
-
-// ─────────────────────────────────────────────────────────────────────────────
-// ESTRATÉGIA 12 — TRIX CROSS (Especialista em mercado SEM tendência)
-// Regras fiéis ao método Kim:
-//   SEM tendência: ADX 8p < AD+ E ADX < AD− simultaneamente, OU ADX ≤ 32 e decrescente
-//   Sinal: cruzamento TRIX 9/4 (linha cheia × tracejada)
-//   Timing: Estocástico 8/3 confirma — compra perto de 20, vende perto de 80
-//   "Martelo" no teto (≥90) ou fundo (≤10) sinaliza tendência emergente
-// ─────────────────────────────────────────────────────────────────────────────
-const strategyTrixCross: StrategyDef = {
-    id: 'TRIX_CROSS',
-    name: 'TRIX Cross (Lateral)',
-    description: 'ADX(8) abaixo dos dois DIs (AD+/AD−) ou caindo = mercado lateral → TRIX(9) cruza sua linha tracejada (signal) = mudança de direção dentro do range → Estocástico(8) confirma: cruza perto do fundo (≤20) para compra, perto do teto (≥80) para venda.',
-    indicators: ['TRIX', 'ADX', 'Estocástico'],
-    defaultParams: { adxPeriod: 8, trixPeriod: 9, trixSignal: 4, stochPeriod: 8, stochSmooth: 3 },
-    prepareIndicators: (candles, _volume, params) => {
-        const p = { ...KIM_DEFAULTS, ...params };
-        return {
-            trix:  calcTrixRaw(candles, p.trixPeriod, p.trixSignal),
-            adx:   calculateADX(candles, p.adxPeriod),
-            stoch: calcStochastic(candles, p.stochPeriod, p.stochSmooth),
-            atr:   calcATR(candles, 14),
-        };
-    },
-    checkSignal: (i, candles, { trix, adx, stoch, atr }) => {
-        if (i < 25) return null;
-        const c = candles[i];
-        const a = atr[i] > 0 ? atr[i] : c.close * 0.012;
-
-        // ── 1. PRESIDENTE — SEM tendência ────────────────────────────────────
-        // SEM tendência: (ADX < AD+ E ADX < AD−) OU (ADX ≤ 32 E decrescente)
-        const adxNow  = adx.rawAdx[i] ?? 0;
-        const pdiNow  = adx.rawPdi[i] ?? 0;
-        const ndiNow  = adx.rawNdi[i] ?? 0;
-        const adxPrev = adx.rawAdx[i - 2] ?? 0;
-        const adxDecreasing = adxNow < adxPrev;
-        const noTrend = (adxNow < pdiNow && adxNow < ndiNow) || (adxNow <= 32 && adxDecreasing);
-        if (!noTrend) return null;
-
-        // ── 2. TRIX 9/4 — cruzamento da linha cheia com a tracejada ──────────
-        const tx  = trix.trix[i],     sig  = trix.signal[i];
-        const txP = trix.trix[i - 1], sigP = trix.signal[i - 1];
-        if (isNaN(tx) || isNaN(sig) || isNaN(txP) || isNaN(sigP)) return null;
-        const trixBullCross = txP <= sigP && tx > sig;
-        const trixBearCross = txP >= sigP && tx < sig;
-
-        // ── 3. Estocástico 8/3 — zona favorável ──────────────────────────────
-        const sk = stoch.k[i] ?? 50;
-        const sd = stoch.d[i] ?? 50;
-
-        // "Martelo" no fundo (≤10): tendência emergente de alta — ignora aqui
-        // Opera ciclos laterais: compra perto de 20, vende perto de 80
-        const stochOB = sk > 75 && sd > 75; // sobrecomprado — favorável a venda
-        const stochOS = sk < 25 && sd < 25; // sobrevendido — favorável a compra
-
-        if (trixBullCross && stochOS) {
-            return { type: 'BUY',  price: c.close, stopLoss: c.close - a * 1.5, takeProfit: c.close + a * 3.0 };
-        }
-        if (trixBearCross && stochOB) {
-            return { type: 'SELL', price: c.close, stopLoss: c.close + a * 1.5, takeProfit: c.close - a * 3.0 };
-        }
-        return null;
-    },
-};
-
-// ─────────────────────────────────────────────────────────────────────────────
-// ESTRATÉGIA 13 — BB EXPANSION (boca de jacaré — timing de entrada/saída)
-// Regras fiéis ao método Kim:
-//   Entrada: bandas começam a se abrir (ângulo crescente, boca de animal com fome)
-//   Saída implícita: primeiro fechamento das bandas
-//   BB 8 períodos, desvio 2 (calibração Kim)
-//   ADX 8p crescente valida que não é sinal falso
-//   Direção: preço acima/abaixo da média + IFR 7p confirma
-// ─────────────────────────────────────────────────────────────────────────────
-const strategyBBExpansion: StrategyDef = {
-    id: 'BB_EXPANSION',
-    name: 'BB Expansão (Boca de Jacaré)',
-    description: 'Bandas de Bollinger(8) se abrindo em sequência = volatilidade saindo de compressão, boca de jacaré abrindo → ADX(8) crescendo = tendência nascendo → preço do lado certo da média + IFR(7) em zona razoável. Quanto maior o ângulo de abertura, mais violento o movimento esperado.',
-    indicators: ['BB', 'ADX', 'IFR'],
-    defaultParams: { adxPeriod: 8, bbPeriod: 8, bbDev: 2, rsiPeriod: 7 },
-    prepareIndicators: (candles, _volume, params) => {
-        const p = { ...KIM_DEFAULTS, ...params };
-        return {
-            bb:  calculateBollingerBands(candles, p.bbPeriod, p.bbDev),
-            adx: calculateADX(candles, p.adxPeriod),
-            rsi: calcRSIArr(candles, p.rsiPeriod),
-            atr: calcATR(candles, 14),
-        };
-    },
-    checkSignal: (i, candles, { bb, adx, rsi, atr }) => {
-        if (i < 20) return null;
-        const c = candles[i];
-        const a = atr[i] > 0 ? atr[i] : c.close * 0.012;
-
-        // BB 8/2 abrindo há pelo menos 2 barras consecutivas (boca de jacaré)
-        const w0 = (bb.rawUpper[i]     ?? 0) - (bb.rawLower[i]     ?? 0);
-        const w1 = (bb.rawUpper[i - 1] ?? 0) - (bb.rawLower[i - 1] ?? 0);
-        const w2 = (bb.rawUpper[i - 2] ?? 0) - (bb.rawLower[i - 2] ?? 0);
-        if (!(w0 > w1 && w1 > w2)) return null; // abertura deve ser contínua
-
-        // Expansão mínima de 1% em relação a 2 barras atrás
-        if (w2 > 0 && w0 / w2 < 1.01) return null;
-
-        // ADX 8p crescendo — confirma que não é falso rompimento
-        if ((adx.rawAdx[i] ?? 0) <= (adx.rawAdx[i - 2] ?? 0)) return null;
-
-        const mid = bb.rawMiddle[i] ?? c.close;
-
-        // Direção: preço deve estar do lado favorável da média + vela confirmando
-        if (c.close > mid && c.close > c.open && rsi[i] < 72 && rsi[i] > 25) {
-            return { type: 'BUY',  price: c.close, stopLoss: mid - a * 0.5, takeProfit: c.close + a * 4.0 };
-        }
-        if (c.close < mid && c.close < c.open && rsi[i] > 28 && rsi[i] < 75) {
-            return { type: 'SELL', price: c.close, stopLoss: mid + a * 0.5, takeProfit: c.close - a * 4.0 };
-        }
-        return null;
-    },
-};
-
-// ─────────────────────────────────────────────────────────────────────────────
-// ESTRATÉGIA 14 — AGULHADA BB PULLBACK
+// ESTRATÉGIA 11 — AGULHADA BB PULLBACK
 // Duas fases:
 //   SETUP   → Agulhada Didi cruzou nas últimas 8 barras (direção definida)
 //   GATILHO → Candle atual FECHA tocando/batendo na Banda de Bollinger (8/2)
@@ -1120,21 +868,17 @@ const strategyKimMaster: StrategyDef = {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const STRATEGIES: Record<StrategyType, StrategyDef> = {
-    MOMENTUM:       strategyMomentum,
-    PULLBACK:       strategyPullback,
-    REVERSION:      strategyReversion,
-    FALSE_BREAK:    strategyFalseBreak,
-    VOLUME_SPIKE:   strategyVolumeSpike,
-    RSI_DIVERGENCE: strategyRsiDivergence,
-    SQUEEZE:        strategySqueeze,
-    BREAKOUT:       strategyBreakout,
-    INSIDE_BAR:     strategyInsideBar,
-    ENGULFING:      strategyEngulfing,
-    AGULHADA_FULL:          strategyAgulhadaFull,
-    TRIX_CROSS:             strategyTrixCross,
-    BB_EXPANSION:           strategyBBExpansion,
-    AGULHADA_BB_PULLBACK:   strategyAgulhadaBBPullback,
-    KIM_MASTER:             strategyKimMaster,
+    PULLBACK:             strategyPullback,
+    REVERSION:            strategyReversion,
+    FALSE_BREAK:          strategyFalseBreak,
+    VOLUME_SPIKE:         strategyVolumeSpike,
+    RSI_DIVERGENCE:       strategyRsiDivergence,
+    SQUEEZE:              strategySqueeze,
+    BREAKOUT:             strategyBreakout,
+    INSIDE_BAR:           strategyInsideBar,
+    ENGULFING:            strategyEngulfing,
+    AGULHADA_BB_PULLBACK: strategyAgulhadaBBPullback,
+    KIM_MASTER:           strategyKimMaster,
 };
 
 export const STRATEGY_LIST = Object.values(STRATEGIES);

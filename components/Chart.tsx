@@ -46,6 +46,7 @@ interface ChartProps {
     closedTrades?: TrackedTrade[];
     onUpdateTrade?: (id: string, field: 'sl' | 'tp', newPrice: number) => void;
     splitView?: boolean;
+    focusTrade?: TrackedTrade | null;
 }
 
 // Cores das linhas de trade — mais visíveis
@@ -90,6 +91,8 @@ const Chart: React.FC<ChartProps> = ({
     } | null>(null);
     const [maximizedPane, setMaximizedPane] = useState<string | null>(null);
     const [seriesVersion, setSeriesVersion] = useState(0);
+    type OverlayCoord = { entryY: number; slY: number; tpY: number; entryX: number };
+    const [overlayCoords, setOverlayCoords] = useState<Record<string, OverlayCoord>>({});
     const [hoverLine, setHoverLine] = useState<'sl' | 'tp' | null>(null);
     const [isResizing, setIsResizing] = useState(false);
     const [data, setData] = useState<CandleData[]>([]);
@@ -148,6 +151,38 @@ const Chart: React.FC<ChartProps> = ({
     useEffect(() => { drawStartRef.current = drawStart; }, [drawStart]);
     useEffect(() => { onDrawingCompleteRef.current = onDrawingComplete; }, [onDrawingComplete]);
     useEffect(() => { dataRef.current = data; }, [data]);
+
+    const updateOverlayCoords = useCallback(() => {
+        if (!mainChartRef.current || !candleSeriesRef.current) return;
+        const chart = mainChartRef.current;
+        const series = candleSeriesRef.current;
+
+        const temp: Record<string, { entryY: number, slY: number, tpY: number, entryX: number }> = {};
+        const symbolTrades = openTrades.filter(t => t.symbol === symbol && t.status === 'OPEN');
+
+        symbolTrades.forEach(trade => {
+            const entryY = series.priceToCoordinate(trade.entryPrice);
+            const slY = series.priceToCoordinate(trade.sl);
+            const tpY = series.priceToCoordinate(trade.tp);
+
+            const entryTimeSec = Math.floor(trade.entryTime / 1000) as UTCTimestamp;
+            let entryX = chart.timeScale().timeToCoordinate(entryTimeSec);
+
+            if (entryX === null || entryX < 0) {
+                entryX = 0;
+            }
+
+            if (entryY !== null && slY !== null && tpY !== null) {
+                temp[trade.id] = { entryY, slY, tpY, entryX };
+            }
+        });
+
+        setOverlayCoords(temp);
+    }, [openTrades, symbol]);
+
+    useEffect(() => {
+        updateOverlayCoords();
+    }, [data, updateOverlayCoords]);
 
     // ── FIX #2: Resize handlers estáveis — usam refs para evitar stale closure
     const resizingRef = useRef<{ id: string | null, startY: number, startHeight: number }>({ id: null, startY: 0, startHeight: 0 });
@@ -294,8 +329,8 @@ const Chart: React.FC<ChartProps> = ({
             timeScale: { borderColor: COLORS.GRID, timeVisible: true, secondsVisible: false },
             rightPriceScale: { borderColor: COLORS.GRID, minimumWidth: 75, autoScale: true, scaleMargins: { top: 0.1, bottom: 0.1 } },
             crosshair: { mode: CrosshairMode.Normal },
-            handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
-            handleScale: { mouseWheel: true, pinch: true, axisPressedMouseMove: true },
+            handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: true },
+            handleScale: { mouseWheel: true, pinch: true, axisPressedMouseMove: { time: true, price: true } },
         });
 
         mainChartRef.current = chart;
@@ -319,10 +354,16 @@ const Chart: React.FC<ChartProps> = ({
             window.requestAnimationFrame(() => {
                 if (!mainChartRef.current || !mainChartContainerRef.current) return;
                 const { width, height } = entries[0].contentRect;
-                if (width > 0 && height > 0) mainChartRef.current.applyOptions({ width, height });
+                if (width > 0 && height > 0) {
+                    mainChartRef.current.applyOptions({ width, height });
+                    updateOverlayCoords();
+                }
             });
         });
         resizeObserver.observe(mainChartContainerRef.current);
+
+        const ts = chart.timeScale();
+        ts.subscribeVisibleLogicalRangeChange(updateOverlayCoords);
 
         // Click handler lê drawingTool/drawStart via REFS — não fecha sobre state
         chart.subscribeClick((param) => {
@@ -378,6 +419,7 @@ const Chart: React.FC<ChartProps> = ({
 
         return () => {
             resizeObserver.disconnect();
+            ts.unsubscribeVisibleLogicalRangeChange(updateOverlayCoords);
             tradeLinesRef.current.clear();
             dragRef.current = null;
             try { markersPluginRef.current?.detach(); } catch { /* já destruída */ }
@@ -475,7 +517,23 @@ const Chart: React.FC<ChartProps> = ({
             const mouseY = e.clientY - rect.top;
             if (dragRef.current) {
                 const newPrice = candleSeriesRef.current?.coordinateToPrice(mouseY);
-                if (newPrice != null) dragRef.current.line.applyOptions({ price: newPrice as number });
+                if (newPrice != null) {
+                    dragRef.current.line.applyOptions({ price: newPrice as number });
+                    
+                    const id = dragRef.current.tradeId;
+                    const field = dragRef.current.field;
+                    setOverlayCoords(prev => {
+                        const existing = prev[id];
+                        if (!existing) return prev;
+                        return {
+                            ...prev,
+                            [id]: {
+                                ...existing,
+                                [field === 'sl' ? 'slY' : 'tpY']: mouseY
+                            }
+                        };
+                    });
+                }
                 return;
             }
             const near = findNearestDraggableLine(mouseY);
@@ -767,6 +825,86 @@ const Chart: React.FC<ChartProps> = ({
                 </button>
             )}
             <div ref={mainChartContainerRef} className="flex-1 w-full h-full" />
+            
+            {/* HTML TradingView-style position overlays */}
+            {(Object.entries(overlayCoords) as [string, OverlayCoord][]).map(([tradeId, coords]) => {
+                const trade = openTrades.find(t => t.id === tradeId);
+                if (!trade) return null;
+
+                const { entryY, slY, tpY, entryX } = coords;
+                const isBuy = trade.type === 'BUY';
+
+                // TP/Target bounds
+                const tpTop = isBuy ? tpY : entryY;
+                const tpHeight = isBuy ? (entryY - tpY) : (tpY - entryY);
+
+                // SL/Stop bounds
+                const slTop = isBuy ? entryY : slY;
+                const slHeight = isBuy ? (slY - entryY) : (entryY - slY);
+
+                // Live PnL calculation
+                const latestPrice = data[data.length - 1]?.close || trade.entryPrice;
+                const diff = latestPrice - trade.entryPrice;
+                const rawPct = (diff / trade.entryPrice) * 100;
+                const pnlPct = isBuy ? rawPct : -rawPct;
+                const leveragedPnl = pnlPct * trade.leverage;
+
+                // Risk-Reward ratio
+                const slDistance = Math.abs(trade.entryPrice - trade.sl);
+                const tpDistance = Math.abs(trade.entryPrice - trade.tp);
+                const rr = slDistance > 0 ? (tpDistance / slDistance).toFixed(2) : '1.00';
+
+                const pnlColor = leveragedPnl >= 0 ? 'text-[#C6FF00]' : 'text-[#f23645]';
+                const borderClass = isBuy ? 'border-l-[#089981]' : 'border-l-[#f2364d]';
+
+                return (
+                    <div key={trade.id} className="absolute inset-0 pointer-events-none overflow-hidden" style={{ zIndex: 10 }}>
+                        {/* Target/TP Shaded Zone */}
+                        <div 
+                            className="absolute left-0 right-0 bg-[#089981]/10 border-l-4 border-[#089981] transition-all duration-75 flex items-center justify-end pr-4"
+                            style={{ top: `${tpTop}px`, height: `${tpHeight}px`, left: `${entryX}px` }}
+                        >
+                            <span className="text-[10px] font-bold text-[#089981]/60 uppercase tracking-widest font-mono select-none">TARGET ZONE</span>
+                        </div>
+
+                        {/* Stop/SL Shaded Zone */}
+                        <div 
+                            className="absolute left-0 right-0 bg-[#f2364d]/10 border-l-4 border-[#f2364d] transition-all duration-75 flex items-center justify-end pr-4"
+                            style={{ top: `${slTop}px`, height: `${slHeight}px`, left: `${entryX}px` }}
+                        >
+                            <span className="text-[10px] font-bold text-[#f2364d]/60 uppercase tracking-widest font-mono select-none">STOP ZONE</span>
+                        </div>
+
+                        {/* Floating Position Info Card */}
+                        <div 
+                            className={`absolute bg-[#1e222d]/95 backdrop-blur-sm border border-[#2a2e39] rounded-lg p-2.5 shadow-2xl pointer-events-auto flex flex-col gap-1 min-w-[140px] transition-all duration-75 border-l-4 ${borderClass}`}
+                            style={{ 
+                                top: `${entryY}px`, 
+                                left: `${entryX + 30}px`,
+                                transform: 'translateY(-50%)',
+                            }}
+                        >
+                            <div className="flex justify-between items-center gap-4">
+                                <span className={`text-[10px] font-black uppercase tracking-wider ${isBuy ? 'text-[#089981]' : 'text-[#f2364d]'}`}>
+                                    {isBuy ? 'LONG' : 'SHORT'} {trade.leverage}x
+                                </span>
+                                <span className="text-[9px] text-[#787b86] font-mono font-bold">R:R {rr}</span>
+                            </div>
+                            
+                            <div className="flex items-baseline gap-1 mt-0.5">
+                                <span className={`text-sm font-black font-mono ${pnlColor}`}>
+                                    {leveragedPnl >= 0 ? '+' : ''}{leveragedPnl.toFixed(2)}%
+                                </span>
+                            </div>
+                            
+                            <div className="text-[9px] text-[#787b86] font-medium flex justify-between border-t border-[#2a2e39] pt-1 mt-0.5">
+                                <span>ENTRADA:</span>
+                                <span className="font-mono text-white">{trade.entryPrice.toFixed(4)}</span>
+                            </div>
+                        </div>
+                    </div>
+                );
+            })}
             {rulerResult && (
                 <div className="absolute z-40 bg-[#1e222d] border border-[#C6FF00] rounded p-2 shadow-2xl pointer-events-none animate-fade-in flex flex-col gap-1 min-w-[120px]"
                     style={{ left: Math.min(rulerResult.x + 15, (mainChartContainerRef.current?.clientWidth || 0) - 135), top: Math.min(rulerResult.y + 15, (mainChartContainerRef.current?.clientHeight || 0) - 100) }}>
