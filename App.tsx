@@ -1694,7 +1694,7 @@ const App: React.FC = () => {
 
                                 {/* TRADE MONITOR TAB */}
                                 {sidebarTab === 'TRADES' && (
-                                    <div className="flex flex-col h-full min-h-0 animate-fade-in overflow-hidden">
+                                    <div className="flex flex-col h-full min-h-0 animate-fade-in overflow-hidden" style={{ flex: '1 1 0' }}>
                                         <TradeMonitor
                                             openTrades={openTrades}
                                             closedTrades={closedTrades}

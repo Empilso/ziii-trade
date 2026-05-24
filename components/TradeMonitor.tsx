@@ -505,7 +505,7 @@ const TradeMonitor: React.FC<Props> = ({
     return (
         <div className="flex flex-col h-full min-h-0 text-[#d1d4dc]">
             {/* Header */}
-            <div className="p-2 border-b border-[#2a2e39] bg-[#1e222d]">
+            <div className="shrink-0 p-2 border-b border-[#2a2e39] bg-[#1e222d]">
                 <div className="flex items-center justify-between mb-2">
                     <span className="text-xs font-black text-white">TRADE MONITOR</span>
                     <div className="flex items-center gap-3 text-[10px]">
@@ -554,7 +554,7 @@ const TradeMonitor: React.FC<Props> = ({
             </div>
 
             {/* Tabs */}
-            <div className="flex border-b border-[#2a2e39]">
+            <div className="shrink-0 flex border-b border-[#2a2e39]">
                 {(['OPEN', 'HISTORY', 'STATS', 'ANÁLISE'] as const).map(t => (
                     <button key={t} onClick={() => setTab(t)}
                         className={`flex-1 py-1.5 text-[9px] font-bold transition-colors ${tab === t ? 'text-[#C6FF00] border-b-2 border-[#C6FF00]' : 'text-[#787b86] hover:text-white'}`}>
@@ -564,7 +564,7 @@ const TradeMonitor: React.FC<Props> = ({
             </div>
 
             {/* Content */}
-            <div className="flex-1 overflow-y-auto p-2 flex flex-col gap-2" style={{ scrollbarWidth: 'thin', scrollbarColor: '#2a2e39 transparent' }}>
+            <div className="flex-1 min-h-0 overflow-y-auto p-2 flex flex-col gap-2" style={{ scrollbarWidth: 'thin', scrollbarColor: '#2a2e39 transparent' }}>
                 {tab === 'OPEN' && (
                     openTrades.length === 0
                         ? <div className="text-center text-[#787b86] text-xs mt-8">Nenhum trade monitorado.<br />Sinais com score ≥ 80 são adicionados automaticamente.</div>
