@@ -16,6 +16,7 @@ interface Props {
     onCapitalChange: (v: number) => void;
     portfolioHeat: PortfolioHeat | null;
     onViewChart?: (trade: TrackedTrade) => void;
+    className?: string;
 }
 
 const fmt = (n: unknown, d = 2): string => {
@@ -65,6 +66,66 @@ const PressureBar = ({ buy }: { buy: number | null | undefined }) => {
                 <div className="h-full bg-[#089981] transition-all duration-500" style={{ width: `${b}%` }} />
             </div>
             <span className="text-[9px] text-[#F23645] w-6">{(100 - b).toFixed(0)}%</span>
+        </div>
+    );
+};
+
+// Compact indicator summary — always visible, shows which indicators fired at entry
+const IndicatorSummaryStrip = ({ t }: { t: TrackedTrade }) => {
+    if (!t.signalDetails) return null;
+
+    if (Array.isArray(t.signalDetails)) {
+        const results = t.signalDetails as TFResult[];
+        return (
+            <div className="flex flex-wrap gap-1 px-3 pb-2 pt-0">
+                {results.map(r => {
+                    const agreed = r.fired && r.direction === t.type;
+                    const color = !r.fired ? '#3d4150' : agreed ? '#089981' : '#F23645';
+                    return (
+                        <span key={r.tf} className="text-[7px] font-black px-1.5 py-0.5 rounded border"
+                            style={{ color, borderColor: `${color}40`, backgroundColor: `${color}15` }}>
+                            {r.tf} {r.fired ? (agreed ? '✓' : '✗') : '·'}
+                            {r.fired && r.kick ? ' ⚡' : ''}
+                        </span>
+                    );
+                })}
+                <span className="text-[7px] text-[#787b86] px-1 py-0.5 self-center">entrada</span>
+            </div>
+        );
+    }
+
+    const sd = t.signalDetails as any;
+    const snap = sd.indicatorSnapshot as IndicatorSnapshot | undefined;
+    if (!snap) return null;
+
+    const isBuy = t.type === 'BUY';
+    const chips: { label: string; ok: boolean; val: string }[] = [
+        { label: 'ADX', ok: snap.adxTrend === 'rising', val: snap.adxNow.toFixed(0) },
+        { label: 'PDI/NDI', ok: isBuy ? snap.pdiNow > snap.ndiNow : snap.ndiNow > snap.pdiNow, val: isBuy ? snap.pdiNow.toFixed(0) : snap.ndiNow.toFixed(0) },
+        { label: 'DDI', ok: snap.didiAligned && snap.didiCrossedBarsAgo > 0, val: snap.didiCrossedBarsAgo > 0 ? `${snap.didiCrossedBarsAgo}c` : '–' },
+        { label: 'BB', ok: snap.bbIsOpening, val: snap.bbWidthPct.toFixed(1) + '%' },
+        { label: 'TRX', ok: isBuy ? snap.trixAboveSignal : !snap.trixAboveSignal, val: '' },
+        { label: 'STK', ok: isBuy ? snap.stochK < 35 : snap.stochK > 65, val: snap.stochK.toFixed(0) },
+        { label: 'RSI', ok: isBuy ? snap.rsiNow < 50 : snap.rsiNow > 50, val: snap.rsiNow.toFixed(0) },
+        { label: 'VOL', ok: snap.rvolNow > 1.5, val: snap.rvolNow.toFixed(1) + 'x' },
+    ];
+
+    const fired = chips.filter(c => c.ok).length;
+    return (
+        <div className="flex flex-wrap gap-1 px-3 pb-2 pt-0">
+            {chips.map(c => {
+                const color = c.ok ? '#089981' : '#F23645';
+                return (
+                    <span key={c.label} className="text-[7px] font-black px-1.5 py-0.5 rounded border"
+                        style={{ color, borderColor: `${color}40`, backgroundColor: `${color}15` }}>
+                        {c.ok ? '✓' : '✗'} {c.label}{c.val ? ` ${c.val}` : ''}
+                    </span>
+                );
+            })}
+            <span className="text-[7px] font-black px-1 py-0.5 self-center"
+                style={{ color: fired >= 5 ? '#C6FF00' : fired >= 3 ? '#FF9800' : '#F23645' }}>
+                {fired}/{chips.length}
+            </span>
         </div>
     );
 };
@@ -145,39 +206,34 @@ const TradeCard = ({ t, onClose, onViewChart }: { t: TrackedTrade; onClose: () =
     const isOpen = t.status === 'OPEN';
     const pnlColor = t.pnlPercent >= 0 ? 'text-[#089981]' : 'text-[#F23645]';
     const elapsed = Math.floor((Date.now() - t.entryTime) / 60000);
-    const [isExpanded, setIsExpanded] = useState(true);
+    const [isExpanded, setIsExpanded] = useState(false);
 
     const realPnl = t.pnlPercent / t.leverage;
 
     return (
-        <div className={`rounded-xl border text-[10px] font-mono transition-all duration-300 overflow-hidden ${isOpen ? 'border-[#2a2e39] bg-[#1e222d]' : 'border-[#1e222d] bg-[#131722] opacity-70'} ${isExpanded && isOpen ? 'border-[#C6FF00]/30 shadow-[0_0_12px_rgba(198,255,0,0.06)]' : ''}`}>
+        <div
+            className={`rounded-xl border text-[10px] font-mono transition-all duration-300 select-none ${isOpen ? 'border-[#2a2e39] bg-[#1e222d]' : 'border-[#2a2e39] bg-[#191e2a] opacity-90'} ${isExpanded && isOpen ? 'border-[#C6FF00]/30 shadow-[0_0_12px_rgba(198,255,0,0.06)]' : ''}`}
+        >
 
-            {/* ── Top header ── */}
-            <div className="px-3 pt-3 pb-2">
-                {/* Row 1: direction + symbol + tf + lev | PnL | chevron | close */}
-                <div
-                    className="flex justify-between items-start mb-2.5 cursor-pointer select-none"
-                    onClick={() => setIsExpanded(!isExpanded)}
-                >
+            {/* ── COMPACT HEADER (always visible, click to toggle) ── */}
+            <div className="px-3 py-2 cursor-pointer hover:bg-[#2a2e39]/40 transition-colors" onClick={() => setIsExpanded(!isExpanded)}>
+                <div className="flex justify-between items-center">
                     <div className="flex items-center gap-2">
-                        <span className={`px-2 py-0.5 rounded text-[9px] font-black tracking-tighter ${t.type === 'BUY' ? 'bg-[#089981]/20 text-[#089981] border border-[#089981]/30' : 'bg-[#F23645]/20 text-[#F23645] border border-[#F23645]/30'}`}>
+                        <span className={`px-1.5 py-0.5 rounded text-[8px] font-black tracking-tighter ${t.type === 'BUY' ? 'bg-[#089981]/20 text-[#089981] border border-[#089981]/30' : 'bg-[#F23645]/20 text-[#F23645] border border-[#F23645]/30'}`}>
                             {t.type === 'BUY' ? 'LONG' : 'SHORT'}
                         </span>
-                        <span className="text-white font-black text-[13px] tracking-tight leading-none">{t.symbol.replace('USDT', '')}</span>
-                        <span className="text-tvTextMuted text-[8px] bg-[#2a2e39] px-1.5 py-0.5 rounded">{t.timeframe}</span>
-                        <span className="text-[#C6FF00] font-bold text-[9px] border border-[#C6FF00]/30 px-1.5 py-0.5 rounded">{t.leverage}x</span>
+                        <span className="text-white font-black text-[12px] tracking-tight leading-none">{t.symbol.replace('USDT', '')}</span>
+                        <span className="text-tvTextMuted text-[7px] bg-[#2a2e39] px-1 py-0.5 rounded">{t.timeframe}</span>
+                        <span className="text-[#C6FF00] font-bold text-[8px] border border-[#C6FF00]/30 px-1 py-0.5 rounded">{t.leverage}x</span>
+                        {isOpen && <span className="text-[#00E5FF] text-[7px] font-black animate-pulse">● LIVE</span>}
+                        {!isOpen && <span className={`text-[7px] uppercase font-black ${t.status === 'WIN' ? 'text-[#089981]' : 'text-[#F23645]'}`}>{t.status}</span>}
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                        <div className="flex flex-col items-end">
-                            <span className={`font-black text-[14px] leading-none ${pnlColor}`}>
-                                {t.pnlPercent >= 0 ? '+' : ''}{fmt(t.pnlPercent)}%
-                            </span>
-                            <span className={`text-[8px] opacity-60 font-bold leading-none mt-0.5 ${pnlColor}`}>
-                                R: {realPnl >= 0 ? '+' : ''}{fmt(realPnl)}%
-                            </span>
-                        </div>
+                        <span className={`font-black text-[13px] leading-none ${pnlColor}`}>
+                            {t.pnlPercent >= 0 ? '+' : ''}{fmt(t.pnlPercent)}%
+                        </span>
                         <span
-                            className={`text-[10px] transition-transform duration-300 ${isExpanded ? 'text-[#C6FF00]' : 'text-[#787b86]'}`}
+                            className={`text-[9px] transition-transform duration-300 ${isExpanded ? 'text-[#C6FF00]' : 'text-[#787b86]'}`}
                             style={{ display: 'inline-block', transform: isExpanded ? 'rotate(180deg)' : 'rotate(0deg)' }}
                         >▼</span>
                         {isOpen && (
@@ -190,72 +246,76 @@ const TradeCard = ({ t, onClose, onViewChart }: { t: TrackedTrade; onClose: () =
                         )}
                     </div>
                 </div>
-
-                {/* Row 2: Entry / SL / TP */}
-                <div className="grid grid-cols-3 gap-1.5 mb-1.5">
-                    <div className="bg-[#131722] rounded-lg p-2 flex flex-col gap-1">
-                        <span className="text-[8px] text-[#787b86] uppercase font-black leading-none tracking-wider">Entrada</span>
-                        <span className="text-[11px] text-white font-bold leading-none">${fmt(t.entryPrice, 3)}</span>
-                        <span className="text-[7px] text-[#C6FF00]/60 font-bold leading-none">R:{fmt(100/t.leverage, 0)}%</span>
-                    </div>
-                    <div className="bg-[#131722] rounded-lg p-2 flex flex-col gap-1">
-                        <span className="text-[8px] text-[#787b86] uppercase font-black leading-none tracking-wider">Stop</span>
-                        <span className="text-[11px] text-[#F23645] font-bold leading-none">${fmt(t.sl, 3)}</span>
-                    </div>
-                    <div className="bg-[#131722] rounded-lg p-2 flex flex-col gap-1">
-                        <span className="text-[8px] text-[#787b86] uppercase font-black leading-none tracking-wider">Target</span>
-                        <span className="text-[11px] text-[#089981] font-bold leading-none">${fmt(t.tp, 3)}</span>
-                    </div>
-                </div>
-
-                {/* Row 3: Atual / PnL $ / Pressão */}
-                <div className="grid grid-cols-3 gap-1.5 mb-2.5">
-                    <div className="bg-[#131722] rounded-lg p-2 flex flex-col gap-1">
-                        <span className="text-[8px] text-[#787b86] uppercase font-black leading-none tracking-wider">Atual</span>
-                        <span className={`text-[11px] font-black leading-none ${pnlColor}`}>${fmt(t.currentPrice, 3)}</span>
-                    </div>
-                    <div className="bg-[#131722] rounded-lg p-2 flex flex-col gap-1">
-                        <span className="text-[8px] text-[#787b86] uppercase font-black leading-none tracking-wider">PnL $</span>
-                        <span className={`text-[11px] font-black leading-none ${pnlColor}`}>{t.pnlUsdt >= 0 ? '+' : ''}${fmt(t.pnlUsdt)}</span>
-                    </div>
-                    <div className="bg-[#131722] rounded-lg p-2 flex flex-col gap-1">
-                        <span className="text-[8px] text-[#787b86] uppercase font-black leading-none tracking-wider">Pressão</span>
-                        <PressureBar buy={t.buyPressure} />
-                    </div>
-                </div>
-
-                {/* Row 4: footer */}
-                <div className="flex justify-between items-center text-[8px] text-tvTextMuted">
-                    <div className="flex items-center gap-2">
-                        <span>⏱ {elapsed}min</span>
-                        <span className="opacity-50">·</span>
-                        <span>Cap ${t.capital}</span>
-                        {onViewChart && (
-                            <button
-                                onClick={e => { e.stopPropagation(); onViewChart(); }}
-                                className="p-1 bg-[#2a2e39] hover:bg-tvBlue/20 text-[#787b86] hover:text-tvBlue rounded transition-all border border-transparent hover:border-tvBlue/30"
-                                title="Focar Gráfico"
-                            >
-                                <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z" />
-                                </svg>
-                            </button>
-                        )}
-                    </div>
-                    {isOpen ? (
-                        <span className="text-[#00E5FF] font-black animate-pulse uppercase">● LIVE</span>
-                    ) : (
-                        <span className={`uppercase font-black ${t.status === 'WIN' ? 'text-[#089981]' : t.status === 'LOSS' ? 'text-[#F23645]' : ''}`}>{t.status}</span>
-                    )}
-                </div>
             </div>
 
-            {/* ── Signal strip — always visible, no click needed ── */}
-            <SignalStrip t={t} />
+            {/* ── INDICATOR SUMMARY: always visible, compact ── */}
+            <IndicatorSummaryStrip t={t} />
 
-            {/* EXPANDED SECTION: SIGNAL DETAILS */}
+            {/* ── EXPANDED: all detail rows + signal info (scrollable) ── */}
             {isExpanded && (
-                <div className="bg-[#0d0f16] border-t border-[#2a2e39] p-3 animate-fade-in">
+                <div className="border-t border-[#2a2e39] overflow-y-auto" style={{ maxHeight: '55vh', scrollbarWidth: 'thin', scrollbarColor: '#2a2e39 transparent' }}>
+                    {/* Trade Details */}
+                    <div className="px-3 pt-2 pb-2">
+                        {/* Entry / SL / TP */}
+                        <div className="grid grid-cols-3 gap-1.5 mb-1.5">
+                            <div className="bg-[#131722] rounded-lg p-2 flex flex-col gap-1">
+                                <span className="text-[8px] text-[#787b86] uppercase font-black leading-none tracking-wider">Entrada</span>
+                                <span className="text-[11px] text-white font-bold leading-none">${fmt(t.entryPrice, 3)}</span>
+                                <span className="text-[7px] text-[#C6FF00]/60 font-bold leading-none">R:{fmt(100/t.leverage, 0)}%</span>
+                            </div>
+                            <div className="bg-[#131722] rounded-lg p-2 flex flex-col gap-1">
+                                <span className="text-[8px] text-[#787b86] uppercase font-black leading-none tracking-wider">Stop</span>
+                                <span className="text-[11px] text-[#F23645] font-bold leading-none">${fmt(t.sl, 3)}</span>
+                            </div>
+                            <div className="bg-[#131722] rounded-lg p-2 flex flex-col gap-1">
+                                <span className="text-[8px] text-[#787b86] uppercase font-black leading-none tracking-wider">Target</span>
+                                <span className="text-[11px] text-[#089981] font-bold leading-none">${fmt(t.tp, 3)}</span>
+                            </div>
+                        </div>
+
+                        {/* Atual / PnL $ / Pressão */}
+                        <div className="grid grid-cols-3 gap-1.5 mb-2">
+                            <div className="bg-[#131722] rounded-lg p-2 flex flex-col gap-1">
+                                <span className="text-[8px] text-[#787b86] uppercase font-black leading-none tracking-wider">Atual</span>
+                                <span className={`text-[11px] font-black leading-none ${pnlColor}`}>${fmt(t.currentPrice, 3)}</span>
+                            </div>
+                            <div className="bg-[#131722] rounded-lg p-2 flex flex-col gap-1">
+                                <span className="text-[8px] text-[#787b86] uppercase font-black leading-none tracking-wider">PnL $</span>
+                                <span className={`text-[11px] font-black leading-none ${pnlColor}`}>{t.pnlUsdt >= 0 ? '+' : ''}${fmt(t.pnlUsdt)}</span>
+                            </div>
+                            <div className="bg-[#131722] rounded-lg p-2 flex flex-col gap-1">
+                                <span className="text-[8px] text-[#787b86] uppercase font-black leading-none tracking-wider">Pressão</span>
+                                <PressureBar buy={t.buyPressure} />
+                            </div>
+                        </div>
+
+                        {/* Footer info */}
+                        <div className="flex justify-between items-center text-[8px] text-tvTextMuted mb-2">
+                            <div className="flex items-center gap-2">
+                                <span>⏱ {elapsed}min</span>
+                                <span className="opacity-50">·</span>
+                                <span>Cap ${t.capital}</span>
+                                <span className={`text-[8px] opacity-60 font-bold ${pnlColor}`}>R: {realPnl >= 0 ? '+' : ''}{fmt(realPnl)}%</span>
+                                {onViewChart && (
+                                    <button
+                                        onClick={e => { e.stopPropagation(); onViewChart(); }}
+                                        className="p-1 bg-[#2a2e39] hover:bg-tvBlue/20 text-[#787b86] hover:text-tvBlue rounded transition-all border border-transparent hover:border-tvBlue/30"
+                                        title="Focar Gráfico"
+                                    >
+                                        <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z" />
+                                        </svg>
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Signal Strip */}
+                    <SignalStrip t={t} />
+
+                    {/* Signal Details */}
+                    <div className="bg-[#0d0f16] border-t border-[#2a2e39] p-3">
                     {!t.signalDetails ? (
                         /* ── Sem detalhes: mostra resumo básico ── */
                         <div className="flex flex-col gap-1.5">
@@ -486,6 +546,7 @@ const TradeCard = ({ t, onClose, onViewChart }: { t: TrackedTrade; onClose: () =
                             </div>
                         </>
                     )}
+                    </div>
                 </div>
             )}
         </div>
@@ -494,7 +555,8 @@ const TradeCard = ({ t, onClose, onViewChart }: { t: TrackedTrade; onClose: () =
 
 const TradeMonitor: React.FC<Props> = ({
     openTrades, closedTrades, tfStats, onClose, onClearHistory,
-    defaultLeverage, defaultCapital, onLeverageChange, onCapitalChange, portfolioHeat, onViewChart
+    defaultLeverage, defaultCapital, onLeverageChange, onCapitalChange, portfolioHeat, onViewChart,
+    className = '',
 }) => {
     const [tab, setTab] = useState<'OPEN' | 'HISTORY' | 'STATS' | 'ANÁLISE'>('OPEN');
 
@@ -503,7 +565,7 @@ const TradeMonitor: React.FC<Props> = ({
     const losses = closedTrades.filter(t => t.status === 'LOSS').length;
 
     return (
-        <div className="flex flex-col h-full min-h-0 text-[#d1d4dc]">
+        <div className={`flex flex-col flex-1 min-h-0 text-[#d1d4dc] ${className}`}>
             {/* Header */}
             <div className="shrink-0 p-2 border-b border-[#2a2e39] bg-[#1e222d]">
                 <div className="flex items-center justify-between mb-2">
@@ -564,7 +626,8 @@ const TradeMonitor: React.FC<Props> = ({
             </div>
 
             {/* Content */}
-            <div className="flex-1 min-h-0 overflow-y-auto p-2 flex flex-col gap-2" style={{ scrollbarWidth: 'thin', scrollbarColor: '#2a2e39 transparent' }}>
+            <div className="flex-1 min-h-0 relative">
+            <div className="absolute inset-0 overflow-y-auto custom-scrollbar p-2 flex flex-col gap-2" style={{ scrollbarWidth: 'thin', scrollbarColor: '#2a2e39 transparent' }}>
                 {tab === 'OPEN' && (
                     openTrades.length === 0
                         ? <div className="text-center text-[#787b86] text-xs mt-8">Nenhum trade monitorado.<br />Sinais com score ≥ 80 são adicionados automaticamente.</div>
@@ -690,6 +753,48 @@ const TradeMonitor: React.FC<Props> = ({
                     if (topSymbols.length > 0) insights.push({ icon: '⭐', text: `Melhor símbolo: ${topSymbols[0].sym} (${topSymbols[0].wr.toFixed(0)}% WR em ${topSymbols[0].total} trades)`, color: '#FFD700' });
                     if (worstSymbols.length > 0) insights.push({ icon: '🚫', text: `Evite ${worstSymbols[0].sym} agora (${worstSymbols[0].wr.toFixed(0)}% WR)`, color: '#FF9800' });
 
+                    // Indicator performance analysis
+                    type IndPerf = { wins: number; total: number };
+                    const indAligned: Record<string, IndPerf> = {};
+                    const indTotal: Record<string, IndPerf> = {};
+                    const IND_NAMES = ['ADX', 'PDI/NDI', 'Didi', 'BB', 'TRIX', 'Stoch', 'RSI', 'RVOL'];
+
+                    resolved.forEach(tr => {
+                        if (!tr.signalDetails || Array.isArray(tr.signalDetails)) return;
+                        const snap = (tr.signalDetails as any).indicatorSnapshot as IndicatorSnapshot | undefined;
+                        if (!snap) return;
+                        const buy = tr.type === 'BUY';
+                        const win = tr.status === 'WIN';
+                        const alignments: Record<string, boolean> = {
+                            'ADX':     snap.adxTrend === 'rising',
+                            'PDI/NDI': buy ? snap.pdiNow > snap.ndiNow : snap.ndiNow > snap.pdiNow,
+                            'Didi':    snap.didiAligned && snap.didiCrossedBarsAgo > 0,
+                            'BB':      snap.bbIsOpening,
+                            'TRIX':    buy ? snap.trixAboveSignal : !snap.trixAboveSignal,
+                            'Stoch':   buy ? snap.stochK < 35 : snap.stochK > 65,
+                            'RSI':     buy ? snap.rsiNow < 50 : snap.rsiNow > 50,
+                            'RVOL':    snap.rvolNow > 1.5,
+                        };
+                        IND_NAMES.forEach(name => {
+                            if (!indAligned[name]) { indAligned[name] = { wins: 0, total: 0 }; indTotal[name] = { wins: 0, total: 0 }; }
+                            indTotal[name].total++;
+                            if (win) indTotal[name].wins++;
+                            if (alignments[name]) {
+                                indAligned[name].total++;
+                                if (win) indAligned[name].wins++;
+                            }
+                        });
+                    });
+                    const indRows = IND_NAMES
+                        .filter(n => indAligned[n]?.total >= 2)
+                        .map(n => ({
+                            name: n,
+                            wr: (indAligned[n].wins / indAligned[n].total) * 100,
+                            count: indAligned[n].total,
+                            totalWr: indTotal[n].total ? (indTotal[n].wins / indTotal[n].total) * 100 : 0,
+                        }))
+                        .sort((a, b) => b.wr - a.wr);
+
                     return (
                         <div className="flex flex-col gap-3">
                             {/* Overall */}
@@ -768,9 +873,55 @@ const TradeMonitor: React.FC<Props> = ({
                                     </div>
                                 </div>
                             )}
+
+                            {/* Indicator performance ranking */}
+                            {indRows.length > 0 && (
+                                <div className="p-2 rounded bg-[#1e222d] border border-[#2a2e39]">
+                                    <div className="text-[9px] text-tvTextMuted font-bold uppercase mb-1.5 flex items-center gap-1.5">
+                                        <span className="w-1 h-2.5 bg-[#C6FF00] rounded-full"></span>
+                                        Indicadores — Win Rate quando alinhado
+                                    </div>
+                                    <div className="flex flex-col gap-1.5">
+                                        {indRows.map((row, i) => (
+                                            <div key={row.name}>
+                                                <div className="flex items-center justify-between mb-0.5">
+                                                    <div className="flex items-center gap-1.5">
+                                                        <span className="text-[8px] font-black"
+                                                            style={{ color: i === 0 ? '#C6FF00' : i === 1 ? '#00E5FF' : '#787b86' }}>
+                                                            #{i + 1}
+                                                        </span>
+                                                        <span className="text-[9px] text-white font-bold">{row.name}</span>
+                                                        <span className="text-[7px] text-[#787b86]">({row.count} trades alinhados)</span>
+                                                    </div>
+                                                    <div className="flex items-center gap-2">
+                                                        <span className="text-[8px] text-[#787b86]">geral {row.totalWr.toFixed(0)}%</span>
+                                                        <span className="text-[9px] font-black"
+                                                            style={{ color: row.wr >= 55 ? '#089981' : row.wr >= 45 ? '#FFD700' : '#F23645' }}>
+                                                            {row.wr.toFixed(0)}%
+                                                        </span>
+                                                    </div>
+                                                </div>
+                                                <div className="w-full h-1.5 rounded-full bg-[#131722] overflow-hidden">
+                                                    <div className="h-full rounded-full transition-all"
+                                                        style={{
+                                                            width: `${row.wr}%`,
+                                                            backgroundColor: row.wr >= 55 ? '#089981' : row.wr >= 45 ? '#FFD700' : '#F23645'
+                                                        }} />
+                                                </div>
+                                            </div>
+                                        ))}
+                                        {indRows.length === 0 && (
+                                            <div className="text-[9px] text-[#787b86] text-center py-2">
+                                                Insuficiente — precisa de trades com snapshot de indicadores
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            )}
                         </div>
                     );
                 })()}
+            </div>
             </div>
         </div>
     );

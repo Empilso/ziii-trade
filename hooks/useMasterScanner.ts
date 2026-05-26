@@ -30,6 +30,7 @@ export interface TFIndicatorDetail {
     rvolNow: number;       // volume relativo (atual / SMA20) — 1.0 = na média
     volCurrentUSDT: number; // volume do candle atual em USDT
     volSMA20USDT: number;   // média 20 candles de volume em USDT
+    bandTouched: boolean;   // low tocou BB inferior (BUY) ou high tocou BB superior (SELL) nos últimos 3 candles
 }
 
 export interface TFResult {
@@ -64,6 +65,7 @@ const extractDetail = (
     idx: number,
     dir: 'BUY' | 'SELL' | null,
     closePrice = 0,
+    candles: any[] = [],
 ): TFIndicatorDetail => {
     const adxNow   = indicators.adx.rawAdx[idx]     ?? 0;
     const adxPrev  = indicators.adx.rawAdx[idx - 1] ?? 0;
@@ -118,6 +120,18 @@ const extractDetail = (
         volSMA20USDT = avg * p;
     }
 
+    // Band touch: check last 3 candles for low≤BB_lower (BUY) or high≥BB_upper (SELL)
+    let bandTouched = false;
+    if (dir && candles.length > 0) {
+        for (let k = 0; k <= 2 && idx - k >= 0; k++) {
+            const ci = idx - k;
+            const bbL = indicators.bb.rawLower[ci] ?? 0;
+            const bbU = indicators.bb.rawUpper[ci] ?? 0;
+            if (dir === 'BUY'  && (candles[ci]?.low  ?? Infinity) <= bbL * 1.005) { bandTouched = true; break; }
+            if (dir === 'SELL' && (candles[ci]?.high ?? 0)        >= bbU * 0.995) { bandTouched = true; break; }
+        }
+    }
+
     return {
         adxNow, adxTrend, pdiNow, ndiNow,
         didiCrossedBarsAgo, didiAligned,
@@ -125,6 +139,7 @@ const extractDetail = (
         trixLine, trixSignalLine, trixAboveSignal,
         stochK, stochD, rsiNow, rvolNow,
         volCurrentUSDT, volSMA20USDT,
+        bandTouched,
     };
 };
 
@@ -148,7 +163,20 @@ const emptyDetail: TFIndicatorDetail = {
     trixLine: 0, trixSignalLine: 0, trixAboveSignal: false,
     stochK: 50, stochD: 50, rsiNow: 50, rvolNow: 1,
     volCurrentUSDT: 0, volSMA20USDT: 0,
+    bandTouched: false,
 };
+
+export interface MasterIndicatorFilter {
+    minAdx: number;        // 0 = disabled
+    requireDidi: boolean;  // require recent Didi cross
+    maxDidiAgo: number;    // max bars since cross
+    requireBBOpen: boolean; // require BB opening
+    stochBuyMax: number;   // 100 = disabled; buy only if stochK < this
+    stochSellMin: number;  // 0 = disabled; sell only if stochK > this
+    rsiBuyMax: number;     // 100 = disabled; buy only if rsi < this
+    rsiSellMin: number;    // 0 = disabled; sell only if rsi > this
+    minRvolConv: number;   // 1 = disabled; min RVOL for convergence TFs
+}
 
 export const useMasterScanner = () => {
     const [signals, setSignals] = useState<MasterSignal[]>([]);
@@ -162,7 +190,10 @@ export const useMasterScanner = () => {
         watchlist: { symbol: string }[],
         capital: number,
         minConvergence: 2 | 3 | 4 = 2,
-        includeVolumeSignals: boolean = false
+        includeVolumeSignals: boolean = false,
+        pullbackBand: boolean = false,
+        minRvolThreshold: number = 2.5,
+        indicatorFilters?: MasterIndicatorFilter
     ) => {
         if (isRunningRef.current) {
             isRunningRef.current = false;
@@ -209,11 +240,27 @@ export const useMasterScanner = () => {
 
                         const { regime, kick } = detectRegimeAndKick(indicators.adx, idx);
                         const closePrice = candles[idx]?.close ?? 0;
-                        const detail = extractDetail(indicators, volume, idx, signal?.type ?? null, closePrice);
+                        const detail = extractDetail(indicators, volume, idx, signal?.type ?? null, closePrice, candles);
 
-                        tfResults.push({ tf, fired: !!signal, direction: signal?.type ?? null, regime, kick, detail });
+                        let fired = !!signal;
+                        // Apply indicator-level post-filters
+                        if (fired && indicatorFilters && signal) {
+                            const d = detail;
+                            const isBuy = signal.type === 'BUY';
+                            if (indicatorFilters.minAdx > 0 && d.adxNow < indicatorFilters.minAdx) fired = false;
+                            if (fired && indicatorFilters.requireDidi && d.didiCrossedBarsAgo === 0) fired = false;
+                            if (fired && indicatorFilters.requireDidi && d.didiCrossedBarsAgo > indicatorFilters.maxDidiAgo) fired = false;
+                            if (fired && indicatorFilters.requireBBOpen && !d.bbIsOpening) fired = false;
+                            if (fired && isBuy  && indicatorFilters.stochBuyMax  < 100 && d.stochK > indicatorFilters.stochBuyMax)  fired = false;
+                            if (fired && !isBuy && indicatorFilters.stochSellMin > 0   && d.stochK < indicatorFilters.stochSellMin) fired = false;
+                            if (fired && isBuy  && indicatorFilters.rsiBuyMax    < 100 && d.rsiNow > indicatorFilters.rsiBuyMax)    fired = false;
+                            if (fired && !isBuy && indicatorFilters.rsiSellMin   > 0   && d.rsiNow < indicatorFilters.rsiSellMin)   fired = false;
+                            if (fired && indicatorFilters.minRvolConv > 1 && d.rvolNow < indicatorFilters.minRvolConv) fired = false;
+                        }
 
-                        if (tf === '1h' && (signal || !refCandles)) refCandles = candles;
+                        tfResults.push({ tf, fired, direction: fired ? (signal?.type ?? null) : null, regime, kick, detail });
+
+                        if (tf === '1h' && (fired || !refCandles)) refCandles = candles;
                     }
 
                     const firedBuy  = tfResults.filter(r => r.fired && r.direction === 'BUY').length;
@@ -227,9 +274,17 @@ export const useMasterScanner = () => {
 
                     // Critério de inclusão: Convergência técnica OU (se habilitado) Volume Explosivo
                     const hasConvergence = best.count >= minConvergence;
-                    const hasExplosiveVolume = includeVolumeSignals && maxRvol >= 2.5;
+                    const hasExplosiveVolume = includeVolumeSignals && maxRvol >= minRvolThreshold;
 
                     if (!hasConvergence && !hasExplosiveVolume) return;
+
+                    // Filtro Pullback na Banda: ao menos um TF disparado deve ter tocado a BB
+                    if (pullbackBand) {
+                        const hasBandTouch = tfResults.some(
+                            r => r.fired && r.direction === best.dir && r.detail.bandTouched
+                        );
+                        if (!hasBandTouch) return;
+                    }
 
                     const badge: MasterBadge =
                         best.count >= 4 ? 'GRAND_MASTER' :

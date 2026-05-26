@@ -33,6 +33,15 @@ import { TradeResult } from '../utils/signals';
 import { TrackedTrade } from '../hooks/useTrackedTrades';
 import { IPriceLine } from 'lightweight-charts';
 
+export interface ChampionChartMarker {
+    time: number;
+    type: 'ENTRY_LONG' | 'ENTRY_SHORT' | 'EXIT_WIN' | 'EXIT_LOSS';
+    price: number;
+    pnl?: number;
+    traderColor: string;
+    label: string;
+}
+
 interface ChartProps {
     symbol: string;
     interval: string;
@@ -47,6 +56,9 @@ interface ChartProps {
     onUpdateTrade?: (id: string, field: 'sl' | 'tp', newPrice: number) => void;
     splitView?: boolean;
     focusTrade?: TrackedTrade | null;
+    focusTimestamp?: number | null;
+    championMarkers?: ChampionChartMarker[];
+    showTradeLines?: boolean;
 }
 
 // Cores das linhas de trade — mais visíveis
@@ -75,14 +87,16 @@ const COLORS = {
 const Chart: React.FC<ChartProps> = ({
     symbol, interval, visibleIndicators, onSignalsUpdate, onPriceUpdate,
     backtestTrades, drawingTool = 'NONE', onDrawingComplete = () => {},
-    openTrades = [], closedTrades = [], onUpdateTrade, splitView = false
+    openTrades = [], closedTrades = [], onUpdateTrade, splitView = false,
+    focusTimestamp, championMarkers = [], showTradeLines = true,
 }) => {
-    const [mainChartHeight, setMainChartHeight] = useState<number>(450);
+    const [mainChartHeight, setMainChartHeight] = useState<number>(() => {
+        try { const v = parseInt(localStorage.getItem('ziii_mainChartH') ?? ''); return isFinite(v) && v > 100 ? v : 450; } catch { return 450; }
+    });
     const [showTradeMarkers, setShowTradeMarkers] = useState(true);
-    const [paneHeights, setPaneHeights] = useState<Record<string, number>>({
-        'Didi': DEFAULT_PANE_HEIGHT, 'ADX': DEFAULT_PANE_HEIGHT,
-        'RSI': DEFAULT_PANE_HEIGHT,  'TRIX': DEFAULT_PANE_HEIGHT,
-        'STOCH': DEFAULT_PANE_HEIGHT,'OBV': DEFAULT_PANE_HEIGHT
+    const [paneHeights, setPaneHeights] = useState<Record<string, number>>(() => {
+        const defaults = { 'Didi': DEFAULT_PANE_HEIGHT, 'ADX': DEFAULT_PANE_HEIGHT, 'RSI': DEFAULT_PANE_HEIGHT, 'TRIX': DEFAULT_PANE_HEIGHT, 'STOCH': DEFAULT_PANE_HEIGHT, 'OBV': DEFAULT_PANE_HEIGHT };
+        try { return { ...defaults, ...JSON.parse(localStorage.getItem('ziii_paneH') ?? '{}') }; } catch { return defaults; }
     });
     const [drawStart, setDrawStart] = useState<{ time: any, price: number, x: number, y: number } | null>(null);
     const [rulerResult, setRulerResult] = useState<{
@@ -98,6 +112,7 @@ const Chart: React.FC<ChartProps> = ({
     const [data, setData] = useState<CandleData[]>([]);
     const [volData, setVolData] = useState<VolumeData[]>([]);
     const [isTransitioning, setIsTransitioning] = useState(false);
+    const [candleCountdown, setCandleCountdown] = useState<string>('--:--');
 
     const MaximizeIcon = () => <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" /></svg>;
     const MinimizeIcon = () => <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M10 14l-7 7" /></svg>;
@@ -188,8 +203,14 @@ const Chart: React.FC<ChartProps> = ({
     const resizingRef = useRef<{ id: string | null, startY: number, startHeight: number }>({ id: null, startY: 0, startHeight: 0 });
     const mainChartHeightRef = useRef(mainChartHeight);
     const paneHeightsRef = useRef(paneHeights);
-    useEffect(() => { mainChartHeightRef.current = mainChartHeight; }, [mainChartHeight]);
-    useEffect(() => { paneHeightsRef.current = paneHeights; }, [paneHeights]);
+    useEffect(() => {
+        mainChartHeightRef.current = mainChartHeight;
+        try { localStorage.setItem('ziii_mainChartH', String(mainChartHeight)); } catch {}
+    }, [mainChartHeight]);
+    useEffect(() => {
+        paneHeightsRef.current = paneHeights;
+        try { localStorage.setItem('ziii_paneH', JSON.stringify(paneHeights)); } catch {}
+    }, [paneHeights]);
 
     const handleMouseMove = useCallback((e: MouseEvent) => {
         if (!resizingRef.current.id) return;
@@ -314,6 +335,31 @@ const Chart: React.FC<ChartProps> = ({
         loadData();
         return () => { cancelled = true; if (connection) connection.close(); };
     }, [symbol, interval]);
+
+    // ── CANDLE COUNTDOWN ─────────────────────────────────────────────────────────
+    useEffect(() => {
+        const INTERVAL_SECONDS: Record<string, number> = {
+            '1m': 60, '3m': 180, '5m': 300, '15m': 900, '30m': 1800,
+            '1h': 3600, '2h': 7200, '4h': 14400, '6h': 21600, '8h': 28800,
+            '12h': 43200, '1d': 86400, '3d': 259200, '1w': 604800,
+        };
+        const intervalSec = INTERVAL_SECONDS[interval] ?? 3600;
+        const tick = () => {
+            const now = Math.floor(Date.now() / 1000);
+            const candleStart = Math.floor(now / intervalSec) * intervalSec;
+            const remaining = intervalSec - (now - candleStart);
+            const h = Math.floor(remaining / 3600);
+            const m = Math.floor((remaining % 3600) / 60);
+            const s = remaining % 60;
+            const str = h > 0
+                ? `${h}h ${String(m).padStart(2, '0')}m`
+                : `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+            setCandleCountdown(str);
+        };
+        tick();
+        const id = setInterval(tick, 1000);
+        return () => clearInterval(id);
+    }, [interval]);
 
     // ── 2. CHART INIT — deps [] — só cria/destrói na montagem/desmontagem ──────
     // FIX #3: drawingTool e drawStart REMOVIDOS das deps.
@@ -452,6 +498,21 @@ const Chart: React.FC<ChartProps> = ({
                 markers.push({ time: exitTime, position: t.type === 'BUY' ? 'aboveBar' : 'belowBar', color: t.pnlPercent > 0 ? '#089981' : '#F23645', shape: t.pnlPercent > 0 ? 'circle' : 'square', text: `${t.status} @ ${t.exitPrice.toFixed(2)} (${t.pnlPercent.toFixed(1)}%)`, size: 1 });
             }
         });
+        // Champion trader markers
+        championMarkers.forEach(cm => {
+            const t = Math.floor(cm.time / 1000) as UTCTimestamp;
+            const isEntry = cm.type === 'ENTRY_LONG' || cm.type === 'ENTRY_SHORT';
+            const isLong = cm.type === 'ENTRY_LONG';
+            const isWin = cm.type === 'EXIT_WIN';
+            markers.push({
+                time: t,
+                position: (isEntry ? (isLong ? 'belowBar' : 'aboveBar') : (isWin ? 'aboveBar' : 'belowBar')),
+                color: cm.traderColor,
+                shape: isEntry ? (isLong ? 'arrowUp' : 'arrowDown') : 'circle',
+                text: cm.label,
+                size: 1,
+            });
+        });
         markers.sort((a, b) => (a.time as number) - (b.time as number));
         const uniqueMarkers: SeriesMarker<UTCTimestamp>[] = [];
         const seenTimes = new Set<number>();
@@ -461,17 +522,40 @@ const Chart: React.FC<ChartProps> = ({
         } else {
             markersPluginRef.current.setMarkers(uniqueMarkers);
         }
-    }, [openTrades, closedTrades, symbol, showTradeMarkers, data.length, seriesVersion]);
+    }, [openTrades, closedTrades, championMarkers, symbol, showTradeMarkers, data.length, seriesVersion]);
+
+    // ── FOCUS TIMESTAMP — scroll chart to show a specific candle ────────────────
+    useEffect(() => {
+        if (!focusTimestamp || !mainChartRef.current || data.length === 0) return;
+        const targetTime = Math.floor(focusTimestamp / 1000) as UTCTimestamp;
+        const from = (targetTime - 60 * 50) as UTCTimestamp;
+        const to = (targetTime + 60 * 100) as UTCTimestamp;
+        try { mainChartRef.current.timeScale().setVisibleRange({ from, to }); } catch { }
+    }, [focusTimestamp, data.length]);
 
     // ── TRADE PRICE LINES ─────────────────────────────────────────────────────
     useEffect(() => {
         const series = candleSeriesRef.current;
         if (!series) return;
+
+        // Remove all lines when hidden
+        if (!showTradeLines) {
+            tradeLinesRef.current.forEach((lines) => {
+                try { series.removePriceLine(lines.entry); } catch {}
+                try { series.removePriceLine(lines.sl); } catch {}
+                try { series.removePriceLine(lines.tp); } catch {}
+            });
+            tradeLinesRef.current.clear();
+            return;
+        }
+
         const symbolTrades = openTrades.filter(t => t.symbol === symbol && t.status === 'OPEN');
         const activeIds = new Set(symbolTrades.map(t => t.id));
         tradeLinesRef.current.forEach((lines, id) => {
             if (!activeIds.has(id)) {
-                series.removePriceLine(lines.entry); series.removePriceLine(lines.sl); series.removePriceLine(lines.tp);
+                try { series.removePriceLine(lines.entry); } catch {}
+                try { series.removePriceLine(lines.sl); } catch {}
+                try { series.removePriceLine(lines.tp); } catch {}
                 tradeLinesRef.current.delete(id);
             }
         });
@@ -490,7 +574,7 @@ const Chart: React.FC<ChartProps> = ({
                 tradeLinesRef.current.set(trade.id, { entry, sl, tp });
             }
         });
-    }, [openTrades, symbol, seriesVersion]);
+    }, [openTrades, symbol, seriesVersion, showTradeLines]);
 
     // ── DRAG SL/TP ────────────────────────────────────────────────────────────
     useEffect(() => {
@@ -575,15 +659,26 @@ const Chart: React.FC<ChartProps> = ({
     ) => {
         if (visibleIndicators.has(id) && containerRef.current) {
             if (!chartRef.current) {
+                // clientWidth can be 0 when the div was just mounted — use fallback
+                const w = containerRef.current.clientWidth
+                    || containerRef.current.getBoundingClientRect().width
+                    || 300;
                 const chart = createChart(containerRef.current, {
                     layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: COLORS.TEXT, fontFamily: 'Inter' },
                     grid: { vertLines: { color: COLORS.GRID }, horzLines: { color: COLORS.GRID } },
-                    width: containerRef.current.clientWidth, height,
+                    width: w, height,
                     timeScale: { visible: false },
                     rightPriceScale: { borderColor: COLORS.GRID, minimumWidth: 75, autoScale: true },
                     crosshair: { mode: CrosshairMode.Normal },
                 });
                 chartRef.current = chart; initFn(chart);
+                // Fix width after browser layout is complete
+                requestAnimationFrame(() => {
+                    if (chartRef.current && containerRef.current) {
+                        const realW = containerRef.current.clientWidth || containerRef.current.getBoundingClientRect().width;
+                        if (realW > 0 && Math.abs(realW - w) > 2) chartRef.current.applyOptions({ width: realW });
+                    }
+                });
             } else {
                 chartRef.current.applyOptions({ height, width: containerRef.current.clientWidth });
             }
@@ -643,6 +738,7 @@ const Chart: React.FC<ChartProps> = ({
                 if (c.current && ct.current) c.current.applyOptions({ width: ct.current.clientWidth });
             });
         };
+        requestAnimationFrame(handleResize);
         window.addEventListener('resize', handleResize);
         return () => window.removeEventListener('resize', handleResize);
     }, [visibleIndicators, paneHeights]);
@@ -825,7 +921,14 @@ const Chart: React.FC<ChartProps> = ({
                 </button>
             )}
             <div ref={mainChartContainerRef} className="flex-1 w-full h-full" />
-            
+
+            {/* Candle countdown — bottom-right near price scale */}
+            <div className="absolute bottom-2 right-[82px] z-20 flex items-center gap-1 bg-[#131722]/80 border border-[#2a2e39] rounded px-2 py-0.5 pointer-events-none backdrop-blur-sm">
+                <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="#787b86" strokeWidth="2.5"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                <span className="text-[9px] font-black text-[#C6FF00] font-mono tracking-tight">{candleCountdown}</span>
+                <span className="text-[7px] text-[#787b86]">{interval}</span>
+            </div>
+
             {/* HTML TradingView-style position overlays */}
             {(Object.entries(overlayCoords) as [string, OverlayCoord][]).map(([tradeId, coords]) => {
                 const trade = openTrades.find(t => t.id === tradeId);

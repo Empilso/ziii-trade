@@ -577,7 +577,7 @@ const BacktestPanel: React.FC<Props> = ({ symbol: defaultSymbol, watchlist = [],
     }, [results, indicatorTab, strategyIndicatorCount]);
 
     return (
-        <div className="flex flex-col h-full text-[#d1d4dc] bg-[#131722]">
+        <div className="flex-1 min-h-0 flex flex-col text-[#d1d4dc] bg-[#131722]">
 
             {/* ── FIXED HEADER ── título + botão run + progress */}
             <div className="shrink-0 border-b border-[#2a2e39] bg-[#1e222d]">
@@ -682,7 +682,7 @@ const BacktestPanel: React.FC<Props> = ({ symbol: defaultSymbol, watchlist = [],
             </div>
 
             {/* ── SCROLLABLE AREA — config + results ── */}
-            <div className="flex-1 overflow-y-auto custom-scrollbar">
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
 
                 {/* CONFIG SECTION */}
                 {showConfig && (

@@ -18,11 +18,18 @@ export interface Ticker24h {
 }
 
 // Interface for Fear and Greed
+export interface FearGreedHistoryItem {
+    value: string;
+    value_classification: string;
+    timestamp: string;
+}
+
 export interface FearGreedData {
     value: string;
     value_classification: string;
     timestamp: string;
     time_until_update: string;
+    history: FearGreedHistoryItem[];
 }
 
 // Interface for Order Book Pressure (Now Timeframe Pressure)
@@ -101,13 +108,14 @@ const generateMockCandles = (basePrice: number, limit: number, intervalMinutes: 
 // 1. Global Market Sentiment (Fear & Greed Index)
 export const fetchGlobalFearGreed = async (): Promise<FearGreedData | null> => {
     try {
-        const response = await fetch('https://api.alternative.me/fng/');
+        const response = await fetch('https://api.alternative.me/fng/?limit=30');
         if (!response.ok) throw new Error('Failed to fetch F&G');
         const data = await response.json();
-        if (data.data && data.data.length > 0) {
-            return data.data[0];
-        }
-        return null;
+        if (!data.data || data.data.length === 0) return null;
+        return {
+            ...data.data[0],
+            history: data.data as FearGreedHistoryItem[],
+        };
     } catch (e) {
         console.error("Fear & Greed Error", e);
         return null;
@@ -340,14 +348,46 @@ export const connectMarketStream = (symbol: string, interval: string, onMessage:
 
   connect();
 
-  return { close: () => { 
-      closed = true; 
+  return { close: () => {
+      closed = true;
       if (ws) {
-          if (ws.readyState === WebSocket.OPEN) {
+          // Remove handlers before closing to prevent "Ping received after close" and spurious reconnects
+          ws.onclose = null;
+          ws.onerror = null;
+          ws.onmessage = null;
+          if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
               ws.close();
-          } else if (ws.readyState === WebSocket.CONNECTING) {
-              ws.onopen = () => ws.close();
           }
       }
   } };
+};
+
+// ─── MARKET DATA — substitui CoinGecko ───────────────────────────────────────
+
+let _marketDataCache: { data: Record<string, { volume24h: number; priceChangePct: number; marketCapProxy: number }>; ts: number } | null = null;
+const MARKET_DATA_TTL = 60_000;
+
+export async function fetchBinanceMarketData(
+    symbols: string[]
+): Promise<Record<string, { volume24h: number; priceChangePct: number; marketCapProxy: number }>> {
+    const now = Date.now();
+    if (_marketDataCache && now - _marketDataCache.ts < MARKET_DATA_TTL) {
+        const cached = _marketDataCache.data;
+        return Object.fromEntries(symbols.filter(s => s in cached).map(s => [s, cached[s]]));
+    }
+    try {
+        const res = await fetch('https://fapi.binance.com/fapi/v1/ticker/24hr');
+        if (!res.ok) return {};
+        const list = await res.json() as Array<{ symbol: string; quoteVolume: string; priceChangePercent: string }>;
+        const full: Record<string, { volume24h: number; priceChangePct: number; marketCapProxy: number }> = {};
+        for (const item of list) {
+            full[item.symbol] = {
+                volume24h: parseFloat(item.quoteVolume),
+                priceChangePct: parseFloat(item.priceChangePercent),
+                marketCapProxy: parseFloat(item.quoteVolume),
+            };
+        }
+        _marketDataCache = { data: full, ts: now };
+        return Object.fromEntries(symbols.filter(s => s in full).map(s => [s, full[s]]));
+    } catch { return {}; }
 };

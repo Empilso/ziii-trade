@@ -7,7 +7,7 @@ import { InfoIcon } from './components/Tooltip';
 import MobileNav, { MobileHeader, MobileSidebar, QuickActionButton } from './components/MobileNav';
 import MobileMarketList from './components/MobileMarketList';
 import SignalExplanationModal, { ScanResult } from './components/SignalExplanationModal';
-import { Ticker24h, fetchHistoricalData, fetchMultiFrameData, FearGreedData, OrderBookPressure } from './services/binanceService';
+import { Ticker24h, fetchHistoricalData, fetchMultiFrameData, FearGreedData, OrderBookPressure, fetchBinanceMarketData } from './services/binanceService';
 import { ExchangeType, fetchPairsFromExchange, AVAILABLE_EXCHANGES } from './services/exchangeManager';
 import { calculateDidiIndex, calculateBollingerBands, calculateTRIX, calculateVolumeSMA, calculateEMA, calculateRVOL } from './utils/indicators';
 import { STRATEGY_LIST } from './utils/strategies';
@@ -23,17 +23,20 @@ import { useSignalDatabase } from './hooks/useSignalDatabase';
 import { usePullbackScanner } from './hooks/usePullbackScanner';
 import type { PullbackSignal } from './hooks/usePullbackScanner';
 import { useMasterScanner } from './hooks/useMasterScanner';
-import type { MasterSignal, MasterBadge, TFResult, TFIndicatorDetail } from './hooks/useMasterScanner';
-import { fetchMarketCaps, symbolToBase } from './utils/coinGecko';
+import type { MasterSignal, MasterBadge, TFResult, TFIndicatorDetail, MasterIndicatorFilter } from './hooks/useMasterScanner';
 import { useLiquidations } from './hooks/useLiquidations';
+import { useChampionTrades } from './hooks/useChampionTrades';
+import type { ChampionChartMarker } from './components/Chart';
 import TradeMonitor from './components/TradeMonitor';
 import BacktestPanel from './components/BacktestPanel';
 import CoinIntelPanel from './components/CoinIntelPanel';
+import ChampionPanel from './components/ChampionPanel';
+import ScannerHubPanel from './components/ScannerHubPanel';
 
 type MarketType = 'CRYPTO' | 'B3';
 type WatchlistFilter = 'ALL' | 'GAINERS' | 'LOSERS' | 'VOL' | 'AI' | 'DEFI' | 'L1' | 'GAMING' | 'MEME';
 type ChartType = 'TV' | 'QUANT';
-type SidebarTab = 'MARKET' | 'VOLUME' | 'TRADES' | 'BACKTEST' | 'INTEL' | 'PULLBACK' | 'MASTER';
+type SidebarTab = 'MARKET' | 'VOLUME' | 'TRADES' | 'BACKTEST' | 'INTEL' | 'PULLBACK' | 'MASTER' | 'CHAMPION' | 'CORR';
 
 interface ChartTab {
     id: string;
@@ -154,6 +157,10 @@ const App: React.FC = () => {
     const [activeVolumeCards, setActiveVolumeCards] = useState<Record<string, VolumeAnalysisResult>>({});
 
     const [activeTool, setActiveTool] = useState<string>('Cursor');
+    const [showIndicatorDropdown, setShowIndicatorDropdown] = useState(false);
+    const [indBtnPos, setIndBtnPos] = useState<{ left: number; bottom: number } | null>(null);
+    const prevSidebarTabRef = useRef<SidebarTab>('MARKET');
+    const [showTradeLines, setShowTradeLines] = useState(true);
     const [quickSearchVisible, setQuickSearchVisible] = useState(false);
     const [quickSearchTerm, setQuickSearchTerm] = useState('');
     const quickSearchInputRef = useRef<HTMLInputElement>(null);
@@ -232,6 +239,41 @@ const App: React.FC = () => {
     const { signals: masterSignals, isRunning: isMasterRunning, progress: masterProgress, log: masterLog, run: runMaster } = useMasterScanner();
     const [masterMinConvergence, setMasterMinConvergence] = useLocalStorage<2 | 3 | 4>('ziii_masterConv', 2);
     const [masterCombineVolume, setMasterCombineVolume] = useLocalStorage<boolean>('ziii_masterVol', true);
+    const [masterPullbackBand, setMasterPullbackBand] = useLocalStorage<boolean>('ziii_masterPB', false);
+
+    interface MasterPresetConfig {
+        conv: 2 | 3 | 4; vol: boolean; bb: boolean; minRvol: number;
+        // Indicator filters
+        minAdx: number; requireDidi: boolean; maxDidiAgo: number;
+        requireBBOpen: boolean;
+        stochBuyMax: number; stochSellMin: number;
+        rsiBuyMax: number; rsiSellMin: number;
+        minRvolConv: number;
+    }
+    const PRESET_DEFAULT_IND: Omit<MasterPresetConfig, 'conv' | 'vol' | 'bb' | 'minRvol'> = {
+        minAdx: 0, requireDidi: false, maxDidiAgo: 8, requireBBOpen: false,
+        stochBuyMax: 100, stochSellMin: 0, rsiBuyMax: 100, rsiSellMin: 0, minRvolConv: 1,
+    };
+    const DEFAULT_MASTER_PRESETS: Record<string, MasterPresetConfig> = {
+        grand:    { conv: 4, vol: false, bb: false, minRvol: 2.5, ...PRESET_DEFAULT_IND },
+        master:   { conv: 3, vol: false, bb: false, minRvol: 2.5, ...PRESET_DEFAULT_IND },
+        setup:    { conv: 2, vol: false, bb: false, minRvol: 2.5, ...PRESET_DEFAULT_IND },
+        volume:   { conv: 2, vol: true,  bb: false, minRvol: 2.5, ...PRESET_DEFAULT_IND },
+        pullback: { conv: 2, vol: false, bb: true,  minRvol: 2.5, ...PRESET_DEFAULT_IND },
+    };
+    const [masterPresets, setMasterPresets] = useLocalStorage<Record<string, MasterPresetConfig>>('ziii_masterPresets', DEFAULT_MASTER_PRESETS);
+    const [editingPresetId, setEditingPresetId] = useState<string | null>(null);
+    const [presetEditDraft, setPresetEditDraft] = useState<MasterPresetConfig | null>(null);
+    const openPresetEdit = (id: string) => {
+        setPresetEditDraft({ ...(masterPresets[id] ?? DEFAULT_MASTER_PRESETS[id]) });
+        setEditingPresetId(id);
+    };
+    const closePresetEdit = () => { setEditingPresetId(null); setPresetEditDraft(null); };
+    const savePresetEdit = () => {
+        if (!editingPresetId || !presetEditDraft) return;
+        setMasterPresets({ ...masterPresets, [editingPresetId]: presetEditDraft });
+        closePresetEdit();
+    };
     const [masterViewMode, setMasterViewMode] = useLocalStorage<'LIST' | 'MATRIX'>('ziii_masterView', 'LIST');
     const [masterExpanded, setMasterExpanded] = useState<Set<string>>(new Set());
     const [masterMarketCaps, setMasterMarketCaps] = useState<Record<string, number>>({});
@@ -241,14 +283,49 @@ const App: React.FC = () => {
         showLiquidations
     );
 
-    // Fetch market caps com cache (utils/coinGecko.ts — TTL 10min)
+    const {
+        traders: championTraders, analyzing: championAnalyzing, analyzeProgress: championAnalyzeProgress,
+        addTrader: addChampionTrader, removeTrader: removeChampionTrader,
+        importTrades: importChampionTrades, analyzeAll: analyzeChampionAll,
+        clearAll: clearChampionAll, clearTraderTrades: clearChampionTraderTrades,
+    } = useChampionTrades();
+
+    const [focusTimestamp, setFocusTimestamp] = useState<number | null>(null);
+
+    // Build champion markers for currently active symbol
+    const championMarkers = useMemo<ChampionChartMarker[]>(() => {
+        const sym = activeTab?.symbol;
+        if (!sym) return [];
+        const out: ChampionChartMarker[] = [];
+        championTraders.forEach(trader => {
+            trader.trades.filter(t => t.symbol === sym).forEach(t => {
+                const entryMs = new Date(t.entryTime).getTime();
+                const exitMs = new Date(t.exitTime).getTime();
+                if (!isNaN(entryMs)) {
+                    out.push({ time: entryMs, type: t.type === 'LONG' ? 'ENTRY_LONG' : 'ENTRY_SHORT', price: t.entryPrice, traderColor: trader.color, label: `${trader.name} ${t.type}` });
+                }
+                if (!isNaN(exitMs) && t.exitPrice) {
+                    out.push({ time: exitMs, type: t.pnlPercent >= 0 ? 'EXIT_WIN' : 'EXIT_LOSS', price: t.exitPrice, pnl: t.pnlPercent, traderColor: trader.color, label: `${trader.name} ${t.pnlPercent >= 0 ? '+' : ''}${t.pnlPercent.toFixed(1)}%` });
+                }
+            });
+        });
+        return out;
+    }, [championTraders, activeTab?.symbol]);
+
+    // Fetch market proxy data from Binance Futures (replaces CoinGecko)
     useEffect(() => {
         if (masterSignals.length === 0) return;
         const symbols = [...new Set(masterSignals.map(s => s.symbol))] as string[];
-        fetchMarketCaps(symbols).then(caps => {
-            if (Object.keys(caps).length > 0)
+        const load = () => fetchBinanceMarketData(symbols).then(data => {
+            if (Object.keys(data).length > 0) {
+                const caps: Record<string, number> = {};
+                for (const [sym, d] of Object.entries(data)) caps[sym] = d.marketCapProxy;
                 setMasterMarketCaps(prev => ({ ...prev, ...caps }));
-        });
+            }
+        }).catch(() => {});
+        load();
+        const id = setInterval(load, 60_000);
+        return () => clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [masterSignals.map(s => s.symbol).sort().join(',')]);
 
@@ -581,8 +658,253 @@ const App: React.FC = () => {
 
     // ... (existing imports)
 
+    // Preset edit modal data
+    const PRESET_LABELS: Record<string, { label: string; stars: string; color: string; desc: string }> = {
+        grand:    { label: 'GRAND',  stars: '★★★★', color: '#FFD700', desc: 'Máxima confluência — 4 timeframes alinhados' },
+        master:   { label: 'MESTRE', stars: '★★★',  color: '#E040FB', desc: 'Alta confluência — 3 de 4 timeframes' },
+        setup:    { label: 'SETUP',  stars: '★★',   color: '#B39DDB', desc: 'Confluência básica — 2 de 4 timeframes' },
+        volume:   { label: 'VOL+',   stars: '⚡',   color: '#00E5FF', desc: 'Volume explosivo com RVOL acima do limiar' },
+        pullback: { label: 'BB PB',  stars: '↩',    color: '#FF9800', desc: 'Pullback na Bollinger Band' },
+    };
+
     return (
         <div className="flex flex-col h-screen font-sans bg-tvBg text-tvText overflow-hidden">
+
+            {/* ── PRESET EDIT MODAL ── */}
+            {editingPresetId && presetEditDraft && (() => {
+                const pid = editingPresetId;
+                const meta = PRESET_LABELS[pid];
+                const draft = presetEditDraft;
+                const upd = (patch: Partial<typeof draft>) => setPresetEditDraft({ ...draft, ...patch });
+                const Toggle = ({ on, onToggle, label, sub, col }: { on: boolean; onToggle: () => void; label: string; sub?: string; col?: string }) => (
+                    <div className="flex items-center justify-between">
+                        <div><div className="text-[9px] text-[#787b86] font-black uppercase">{label}</div>{sub && <div className="text-[7px] text-[#555e6e]">{sub}</div>}</div>
+                        <button onClick={onToggle} className="text-[8px] font-black px-2 py-0.5 rounded border transition-all min-w-[36px]"
+                            style={{ borderColor: on ? `${col ?? '#00E5FF'}60` : '#2a2e39', backgroundColor: on ? `${col ?? '#00E5FF'}20` : 'transparent', color: on ? (col ?? '#00E5FF') : '#555e6e' }}>
+                            {on ? 'ON' : 'OFF'}
+                        </button>
+                    </div>
+                );
+                const Slider = ({ label, val, min, max, step, unit, color, onChange }: { label: string; val: number; min: number; max: number; step: number; unit?: string; color?: string; onChange: (v: number) => void }) => (
+                    <div>
+                        <div className="flex items-center justify-between mb-0.5">
+                            <span className="text-[8px] text-[#787b86] font-black uppercase">{label}</span>
+                            <span className="text-[8px] font-black" style={{ color: color ?? '#00E5FF' }}>{val}{unit ?? ''}</span>
+                        </div>
+                        <input type="range" min={min} max={max} step={step} value={val}
+                            onChange={e => onChange(parseFloat(e.target.value))}
+                            className="w-full h-1.5" style={{ accentColor: color ?? '#00E5FF' }} />
+                    </div>
+                );
+                const saveAndRun = () => {
+                    const saved = { ...draft };
+                    setMasterPresets({ ...masterPresets, [pid]: saved });
+                    setMasterMinConvergence(saved.conv);
+                    setMasterCombineVolume(saved.vol);
+                    setMasterPullbackBand(saved.bb);
+                    const filters: MasterIndicatorFilter = {
+                        minAdx: saved.minAdx, requireDidi: saved.requireDidi, maxDidiAgo: saved.maxDidiAgo,
+                        requireBBOpen: saved.requireBBOpen,
+                        stochBuyMax: saved.stochBuyMax, stochSellMin: saved.stochSellMin,
+                        rsiBuyMax: saved.rsiBuyMax, rsiSellMin: saved.rsiSellMin,
+                        minRvolConv: saved.minRvolConv,
+                    };
+                    runMaster(watchlist, defaultCapital, saved.conv, saved.vol, saved.bb, saved.minRvol, filters);
+                    closePresetEdit();
+                };
+                return (
+                    <div className="fixed inset-0 z-[999] flex items-center justify-center bg-black/70 backdrop-blur-sm" onClick={closePresetEdit}>
+                        <div className="bg-[#13161f] border rounded-2xl shadow-2xl overflow-hidden"
+                            style={{ borderColor: `${meta.color}40`, width: 340, maxHeight: '90vh' }}
+                            onClick={e => e.stopPropagation()}>
+
+                            {/* Header */}
+                            <div className="px-5 pt-4 pb-3 border-b" style={{ borderColor: `${meta.color}25`, background: `linear-gradient(135deg, ${meta.color}10 0%, transparent 60%)` }}>
+                                <div className="flex items-center gap-2.5">
+                                    <span className="text-xl">{meta.stars}</span>
+                                    <div>
+                                        <div className="text-[12px] font-black uppercase tracking-wide" style={{ color: meta.color }}>{meta.label}</div>
+                                        <div className="text-[8px] text-[#787b86] leading-snug max-w-[220px]">{meta.desc}</div>
+                                    </div>
+                                    <button onClick={closePresetEdit} className="ml-auto text-[#787b86] hover:text-white text-xl leading-none w-6 h-6 flex items-center justify-center">×</button>
+                                </div>
+                            </div>
+
+                            {/* Scrollable content */}
+                            <div className="overflow-y-auto px-5 py-4 flex flex-col gap-4" style={{ maxHeight: 'calc(90vh - 120px)', scrollbarWidth: 'thin', scrollbarColor: '#2a2e39 transparent' }}>
+
+                                {/* CONFLUÊNCIA */}
+                                <section>
+                                    <div className="text-[8px] font-black uppercase tracking-widest text-[#787b86] mb-2 flex items-center gap-2">
+                                        <span className="h-px flex-1 bg-[#2a2e39]"></span>
+                                        Confluência de Timeframes
+                                        <span className="h-px flex-1 bg-[#2a2e39]"></span>
+                                    </div>
+                                    <div className="flex gap-1.5">
+                                        {([2, 3, 4] as const).map(v => (
+                                            <button key={v} onClick={() => upd({ conv: v })}
+                                                className="flex-1 py-2 rounded-lg border text-[9px] font-black transition-all"
+                                                style={{ borderColor: draft.conv === v ? `${meta.color}60` : '#2a2e39', backgroundColor: draft.conv === v ? `${meta.color}20` : 'transparent', color: draft.conv === v ? meta.color : '#555e6e' }}>
+                                                {v} TF
+                                                <div className="text-[6px] font-normal opacity-70 mt-0.5">
+                                                    {v === 2 ? 'Setup' : v === 3 ? 'Mestre' : 'Grand'}
+                                                </div>
+                                            </button>
+                                        ))}
+                                    </div>
+                                </section>
+
+                                {/* INDICADORES */}
+                                <section>
+                                    <div className="text-[8px] font-black uppercase tracking-widest text-[#787b86] mb-2 flex items-center gap-2">
+                                        <span className="h-px flex-1 bg-[#2a2e39]"></span>
+                                        Filtros de Indicadores
+                                        <span className="h-px flex-1 bg-[#2a2e39]"></span>
+                                    </div>
+                                    <div className="flex flex-col gap-2.5 bg-[#0d0f16] rounded-xl p-3 border border-[#2a2e39]">
+
+                                        {/* ADX */}
+                                        <div className="flex flex-col gap-1.5">
+                                            <div className="flex items-center justify-between">
+                                                <div>
+                                                    <span className="text-[9px] font-black text-white">ADX</span>
+                                                    <span className="text-[7px] text-[#787b86] ml-1.5">Força da Tendência</span>
+                                                </div>
+                                                <button onClick={() => upd({ minAdx: draft.minAdx > 0 ? 0 : 20 })}
+                                                    className="text-[7px] font-black px-2 py-0.5 rounded border transition-all"
+                                                    style={{ borderColor: draft.minAdx > 0 ? '#C6FF0060' : '#2a2e39', backgroundColor: draft.minAdx > 0 ? '#C6FF0015' : 'transparent', color: draft.minAdx > 0 ? '#C6FF00' : '#555e6e' }}>
+                                                    {draft.minAdx > 0 ? `≥ ${draft.minAdx}` : 'OFF'}
+                                                </button>
+                                            </div>
+                                            {draft.minAdx > 0 && <Slider label="Mínimo ADX" val={draft.minAdx} min={10} max={50} step={1} color="#C6FF00" onChange={v => upd({ minAdx: v })} />}
+                                        </div>
+
+                                        <div className="h-px bg-[#2a2e39]" />
+
+                                        {/* Didi */}
+                                        <div className="flex flex-col gap-1.5">
+                                            <div className="flex items-center justify-between">
+                                                <div>
+                                                    <span className="text-[9px] font-black text-white">Didi Index</span>
+                                                    <span className="text-[7px] text-[#787b86] ml-1.5">Cruzamento recente</span>
+                                                </div>
+                                                <button onClick={() => upd({ requireDidi: !draft.requireDidi })}
+                                                    className="text-[7px] font-black px-2 py-0.5 rounded border transition-all"
+                                                    style={{ borderColor: draft.requireDidi ? '#FF980060' : '#2a2e39', backgroundColor: draft.requireDidi ? '#FF980015' : 'transparent', color: draft.requireDidi ? '#FF9800' : '#555e6e' }}>
+                                                    {draft.requireDidi ? 'ON' : 'OFF'}
+                                                </button>
+                                            </div>
+                                            {draft.requireDidi && <Slider label="Máx. candles desde cruzamento" val={draft.maxDidiAgo} min={1} max={15} step={1} unit="c" color="#FF9800" onChange={v => upd({ maxDidiAgo: v })} />}
+                                        </div>
+
+                                        <div className="h-px bg-[#2a2e39]" />
+
+                                        {/* Bollinger Bands */}
+                                        <div className="flex items-center justify-between">
+                                            <div>
+                                                <span className="text-[9px] font-black text-white">Bollinger Bands</span>
+                                                <span className="text-[7px] text-[#787b86] ml-1.5">Exigir abertura das bandas</span>
+                                            </div>
+                                            <button onClick={() => upd({ requireBBOpen: !draft.requireBBOpen })}
+                                                className="text-[7px] font-black px-2 py-0.5 rounded border transition-all"
+                                                style={{ borderColor: draft.requireBBOpen ? '#00E5FF60' : '#2a2e39', backgroundColor: draft.requireBBOpen ? '#00E5FF15' : 'transparent', color: draft.requireBBOpen ? '#00E5FF' : '#555e6e' }}>
+                                                {draft.requireBBOpen ? 'ON' : 'OFF'}
+                                            </button>
+                                        </div>
+
+                                        <div className="h-px bg-[#2a2e39]" />
+
+                                        {/* Stochastic */}
+                                        <div className="flex flex-col gap-1.5">
+                                            <div className="flex items-center justify-between">
+                                                <div>
+                                                    <span className="text-[9px] font-black text-white">Stochastic RSI</span>
+                                                    <span className="text-[7px] text-[#787b86] ml-1.5">Zona de entrada %K</span>
+                                                </div>
+                                                <button onClick={() => upd({ stochBuyMax: draft.stochBuyMax < 100 ? 100 : 40, stochSellMin: draft.stochSellMin > 0 ? 0 : 60 })}
+                                                    className="text-[7px] font-black px-2 py-0.5 rounded border transition-all"
+                                                    style={{ borderColor: draft.stochBuyMax < 100 ? '#E040FB60' : '#2a2e39', backgroundColor: draft.stochBuyMax < 100 ? '#E040FB15' : 'transparent', color: draft.stochBuyMax < 100 ? '#E040FB' : '#555e6e' }}>
+                                                    {draft.stochBuyMax < 100 ? `<${draft.stochBuyMax} / >${draft.stochSellMin}` : 'OFF'}
+                                                </button>
+                                            </div>
+                                            {draft.stochBuyMax < 100 && (
+                                                <div className="flex flex-col gap-1.5">
+                                                    <Slider label="BUY: Stoch K máximo" val={draft.stochBuyMax} min={10} max={60} step={5} unit="" color="#089981" onChange={v => upd({ stochBuyMax: v })} />
+                                                    <Slider label="SELL: Stoch K mínimo" val={draft.stochSellMin} min={40} max={90} step={5} unit="" color="#F23645" onChange={v => upd({ stochSellMin: v })} />
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        <div className="h-px bg-[#2a2e39]" />
+
+                                        {/* RSI */}
+                                        <div className="flex flex-col gap-1.5">
+                                            <div className="flex items-center justify-between">
+                                                <div>
+                                                    <span className="text-[9px] font-black text-white">RSI</span>
+                                                    <span className="text-[7px] text-[#787b86] ml-1.5">Zona de força / fraqueza</span>
+                                                </div>
+                                                <button onClick={() => upd({ rsiBuyMax: draft.rsiBuyMax < 100 ? 100 : 55, rsiSellMin: draft.rsiSellMin > 0 ? 0 : 45 })}
+                                                    className="text-[7px] font-black px-2 py-0.5 rounded border transition-all"
+                                                    style={{ borderColor: draft.rsiBuyMax < 100 ? '#FF408160' : '#2a2e39', backgroundColor: draft.rsiBuyMax < 100 ? '#FF408115' : 'transparent', color: draft.rsiBuyMax < 100 ? '#FF4081' : '#555e6e' }}>
+                                                    {draft.rsiBuyMax < 100 ? `<${draft.rsiBuyMax} / >${draft.rsiSellMin}` : 'OFF'}
+                                                </button>
+                                            </div>
+                                            {draft.rsiBuyMax < 100 && (
+                                                <div className="flex flex-col gap-1.5">
+                                                    <Slider label="BUY: RSI máximo" val={draft.rsiBuyMax} min={30} max={70} step={5} unit="" color="#089981" onChange={v => upd({ rsiBuyMax: v })} />
+                                                    <Slider label="SELL: RSI mínimo" val={draft.rsiSellMin} min={30} max={70} step={5} unit="" color="#F23645" onChange={v => upd({ rsiSellMin: v })} />
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        <div className="h-px bg-[#2a2e39]" />
+
+                                        {/* RVOL convergência */}
+                                        <div className="flex flex-col gap-1.5">
+                                            <Slider label="RVOL mínimo por TF" val={draft.minRvolConv} min={1.0} max={4.0} step={0.1} unit="x" color="#00E5FF" onChange={v => upd({ minRvolConv: parseFloat(v.toFixed(1)) })} />
+                                            <div className="text-[7px] text-[#555e6e]">1.0 = sem filtro · 1.5 = acima da média · 2.5 = explosivo</div>
+                                        </div>
+                                    </div>
+                                </section>
+
+                                {/* VOL BOOST + BB PULLBACK */}
+                                <section>
+                                    <div className="text-[8px] font-black uppercase tracking-widest text-[#787b86] mb-2 flex items-center gap-2">
+                                        <span className="h-px flex-1 bg-[#2a2e39]"></span>
+                                        Modos Especiais
+                                        <span className="h-px flex-1 bg-[#2a2e39]"></span>
+                                    </div>
+                                    <div className="flex flex-col gap-2 bg-[#0d0f16] rounded-xl p-3 border border-[#2a2e39]">
+                                        <Toggle on={draft.vol} onToggle={() => upd({ vol: !draft.vol })} label="Volume Explosivo" sub="Incluir sinais por RVOL alto" col="#00E5FF" />
+                                        {draft.vol && <Slider label="RVOL mínimo (boost)" val={draft.minRvol} min={1.0} max={5.0} step={0.1} unit="x" color="#00E5FF" onChange={v => upd({ minRvol: parseFloat(v.toFixed(1)) })} />}
+                                        <div className="h-px bg-[#2a2e39]" />
+                                        <Toggle on={draft.bb} onToggle={() => upd({ bb: !draft.bb })} label="Pullback na Banda (BB)" sub="Exige toque na Bollinger Band" col="#FF9800" />
+                                    </div>
+                                </section>
+                            </div>
+
+                            {/* Footer */}
+                            <div className="px-5 py-3 border-t border-[#2a2e39] flex gap-2">
+                                <button onClick={() => setPresetEditDraft({ ...DEFAULT_MASTER_PRESETS[pid] })}
+                                    className="px-3 py-1.5 text-[8px] font-black uppercase rounded-lg border border-[#2a2e39] text-[#787b86] hover:text-white hover:border-[#787b86] transition-all">
+                                    Reset
+                                </button>
+                                <button onClick={savePresetEdit}
+                                    className="flex-1 py-1.5 text-[8px] font-black uppercase rounded-lg border transition-all"
+                                    style={{ borderColor: `${meta.color}40`, backgroundColor: `${meta.color}12`, color: meta.color }}>
+                                    Salvar
+                                </button>
+                                <button onClick={saveAndRun}
+                                    className="flex-1 py-1.5 text-[8px] font-black uppercase rounded-lg transition-all text-black"
+                                    style={{ backgroundColor: meta.color }}>
+                                    ▶ Salvar + Rodar
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                );
+            })()}
 
             {/* MOBILE HEADER (only visible on mobile) */}
             <MobileHeader
@@ -602,6 +924,7 @@ const App: React.FC = () => {
                     <MobileMarketList
                         markets={watchlist}
                         activeSymbol={activeTab.symbol}
+                        openTradeSymbols={openTrades.filter(t => t.status === 'OPEN').map(t => t.symbol)}
                         onSelect={(symbol) => {
                             handleOpenSymbol(symbol);
                             setMobileTab('CHART'); // Go back to chart on select
@@ -805,43 +1128,113 @@ const App: React.FC = () => {
                                         ))}
                                     </div>
                                     <div className="h-4 w-px bg-tvBorder"></div>
-                                    <div className="flex items-center gap-1.5 flex-1">
-                                        <span className="text-[9px] font-black tracking-widest text-[#C6FF00] uppercase hidden md:block">SETUP DIDI:</span>
-                                        {[
-                                            { id: 'Didi', label: 'AGULHADA', color: '#00E5FF' },
-                                            { id: 'ADX', label: 'ADX + DI', color: '#FFFFFF' },
-                                            { id: 'TRIX', label: 'TRIX', color: '#D500F9' },
-                                            { id: 'STOCH', label: 'STOCH RSI', color: '#C6FF00' },
-                                            { id: 'RSI', label: 'IFR (RSI)', color: '#FF4081' },
-                                            { id: 'OBV', label: 'OBV', color: '#FFFF00' },
-                                            { id: 'BB', label: 'BANDAS', color: '#2962ff' },
-                                            { id: 'EMA20', label: 'MÉDIAS', color: '#FF9800' }
-                                        ].map(ind => (
-                                            <button
-                                                key={ind.id}
-                                                onClick={() => toggleIndicator(ind.id)}
-                                                className={`
-                                    relative px-2 py-1 text-[10px] font-bold rounded border transition-all uppercase tracking-wide group
-                                    ${visibleIndicators.has(ind.id)
-                                                        ? `bg-[#2a2e39] text-white border-b-2`
-                                                        : 'bg-transparent border-transparent text-tvTextMuted hover:bg-[#2a2e39]'}
-                                `}
-                                                style={{ borderBottomColor: visibleIndicators.has(ind.id) ? ind.color : 'transparent' }}
-                                            >
-                                                {ind.label}
+                                    {/* ── COMPACT INDICATOR DROPDOWN ── */}
+                                    {(() => {
+                                        const IND_LIST = [
+                                            { id: 'Didi',  label: 'Agulhada',  short: 'DDI', color: '#00E5FF' },
+                                            { id: 'ADX',   label: 'ADX + DI',  short: 'ADX', color: '#FFFFFF' },
+                                            { id: 'TRIX',  label: 'TRIX',      short: 'TRX', color: '#D500F9' },
+                                            { id: 'STOCH', label: 'Stoch RSI', short: 'STK', color: '#C6FF00' },
+                                            { id: 'RSI',   label: 'IFR (RSI)', short: 'RSI', color: '#FF4081' },
+                                            { id: 'OBV',   label: 'OBV',       short: 'OBV', color: '#FFFF00' },
+                                            { id: 'BB',    label: 'Bandas BB', short: 'BB',  color: '#2962ff' },
+                                            { id: 'EMA20', label: 'Médias',    short: 'EMA', color: '#FF9800' },
+                                        ];
+                                        const activeInds = IND_LIST.filter(i => visibleIndicators.has(i.id));
+                                        const signalInds = IND_LIST.filter(i => indicatorStates[i.id] && indicatorStates[i.id] !== 'NEUTRAL');
+                                        return (
+                                            <div className="flex items-center gap-1.5">
+                                                {/* Compact trigger button */}
+                                                <button
+                                                    onClick={(e) => {
+                                                        const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                                                        setIndBtnPos({ left: rect.left, bottom: rect.bottom });
+                                                        setShowIndicatorDropdown(v => !v);
+                                                    }}
+                                                    className={`flex items-center gap-1.5 px-2 py-1 rounded border text-[9px] font-black transition-all ${showIndicatorDropdown ? 'bg-[#2a2e39] border-[#C6FF00]/40 text-[#C6FF00]' : 'border-[#2a2e39] text-[#787b86] hover:text-white hover:bg-[#2a2e39]'}`}
+                                                >
+                                                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                                                    <span className="hidden sm:inline uppercase tracking-wide">IND</span>
+                                                    {activeInds.length > 0 && (
+                                                        <span className="bg-[#C6FF00] text-black rounded-full text-[7px] font-black w-3.5 h-3.5 flex items-center justify-center leading-none">
+                                                            {activeInds.length}
+                                                        </span>
+                                                    )}
+                                                    <span className={`text-[8px] transition-transform duration-150 inline-block ${showIndicatorDropdown ? '-rotate-180' : 'rotate-0'}`}>▾</span>
+                                                </button>
 
-                                                {/* DISCREET STATUS LED (TOP RIGHT OF BUTTON) */}
-                                                {indicatorStates[ind.id] && indicatorStates[ind.id] !== 'NEUTRAL' && (
-                                                    <div className={`absolute top-0 right-0 w-2 h-2 rounded-full transform translate-x-1/3 -translate-y-1/3 shadow-sm border border-[#131722] ${indicatorStates[ind.id] === 'BUY' ? 'bg-[#C6FF00] shadow-[0_0_5px_#C6FF00]' : 'bg-[#9C27B0] shadow-[0_0_5px_#9C27B0]'}`}></div>
+                                                {/* Active signal dots */}
+                                                {signalInds.map(i => (
+                                                    <span key={i.id} title={`${i.short}: ${indicatorStates[i.id]}`}
+                                                        className={`w-1.5 h-1.5 rounded-full ${indicatorStates[i.id] === 'BUY' ? 'bg-[#C6FF00] shadow-[0_0_4px_#C6FF00]' : 'bg-[#9C27B0] shadow-[0_0_4px_#9C27B0]'}`} />
+                                                ))}
+
+                                                {/* Dropdown panel — fixed to escape overflow-x-auto clipping */}
+                                                {showIndicatorDropdown && indBtnPos && (
+                                                    <>
+                                                        <div className="fixed inset-0 z-40" onClick={() => setShowIndicatorDropdown(false)} />
+                                                        <div className="fixed z-50 bg-[#1e222d] border border-[#2a2e39] rounded-xl shadow-2xl p-2 w-52"
+                                                            style={{ top: indBtnPos.bottom + 6, left: indBtnPos.left, minWidth: 200 }}>
+                                                            <div className="text-[7px] text-[#787b86] font-black uppercase tracking-widest mb-2 px-1">Indicadores no Gráfico</div>
+                                                            <div className="flex flex-col gap-0.5">
+                                                                {IND_LIST.map(ind => {
+                                                                    const isOn = visibleIndicators.has(ind.id);
+                                                                    const sig = indicatorStates[ind.id];
+                                                                    const hasSig = sig && sig !== 'NEUTRAL';
+                                                                    return (
+                                                                        <button key={ind.id} onClick={() => toggleIndicator(ind.id)}
+                                                                            className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg transition-all text-left ${isOn ? 'bg-[#2a2e39]' : 'hover:bg-[#2a2e39]/50'}`}>
+                                                                            <span className="w-2 h-2 rounded-sm flex-shrink-0 transition-all"
+                                                                                style={{ backgroundColor: isOn ? ind.color : '#3d4150' }} />
+                                                                            <span className={`text-[9px] font-bold flex-1 ${isOn ? 'text-white' : 'text-[#555e6e]'}`}>{ind.label}</span>
+                                                                            <span className="text-[7px] font-black px-1 rounded" style={{ color: ind.color, opacity: isOn ? 0.7 : 0.3 }}>{ind.short}</span>
+                                                                            {hasSig && (
+                                                                                <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${sig === 'BUY' ? 'bg-[#C6FF00]' : 'bg-[#9C27B0]'}`} />
+                                                                            )}
+                                                                        </button>
+                                                                    );
+                                                                })}
+                                                            </div>
+                                                            <div className="mt-2 pt-2 border-t border-[#2a2e39] flex gap-1.5 px-1">
+                                                                <button onClick={() => { IND_LIST.forEach(i => { if (!visibleIndicators.has(i.id)) toggleIndicator(i.id); }); setShowIndicatorDropdown(false); }}
+                                                                    className="flex-1 py-1 text-[7px] font-black uppercase rounded bg-[#2a2e39] text-[#787b86] hover:text-white transition-all">
+                                                                    Todos ON
+                                                                </button>
+                                                                <button onClick={() => { IND_LIST.forEach(i => { if (visibleIndicators.has(i.id)) toggleIndicator(i.id); }); setShowIndicatorDropdown(false); }}
+                                                                    className="flex-1 py-1 text-[7px] font-black uppercase rounded bg-[#2a2e39] text-[#787b86] hover:text-white transition-all">
+                                                                    Limpar
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                    </>
                                                 )}
-                                            </button>
-                                        ))}
+                                            </div>
+                                        );
+                                    })()}
 
-                                        {/* RELÓGIO E TIMER DE CANDLE */}
-                                        <div className="ml-2 pl-2 border-l border-tvBorder">
-                                            <CandleTimer interval={activeTab.interval} />
-                                        </div>
+                                    {/* RELÓGIO E TIMER DE CANDLE */}
+                                    <div className="ml-1 pl-2 border-l border-tvBorder">
+                                        <CandleTimer interval={activeTab.interval} />
                                     </div>
+
+                                    {/* TOGGLE TRADE LINES ON CHART */}
+                                    <button
+                                        onClick={() => setShowTradeLines(v => !v)}
+                                        title={showTradeLines ? 'Ocultar operações no gráfico' : 'Mostrar operações no gráfico'}
+                                        className={`flex items-center gap-1 px-2 py-1 rounded border text-[9px] font-black transition-all shrink-0 ${showTradeLines ? 'bg-[#089981]/20 border-[#089981]/50 text-[#089981]' : 'border-[#2a2e39] text-[#555e6e] hover:text-white hover:bg-[#2a2e39]'}`}
+                                    >
+                                        {showTradeLines ? (
+                                            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                                        ) : (
+                                            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                                        )}
+                                        <span className="hidden sm:inline uppercase tracking-wide">OPS</span>
+                                        {openTrades.length > 0 && (
+                                            <span className={`rounded-full text-[7px] font-black w-3.5 h-3.5 flex items-center justify-center leading-none ${showTradeLines ? 'bg-[#089981] text-black' : 'bg-[#2a2e39] text-[#555e6e]'}`}>
+                                                {openTrades.length > 9 ? '9+' : openTrades.length}
+                                            </span>
+                                        )}
+                                    </button>
                                 </div>
 
                                 <div className="flex items-center gap-2 pl-2 border-l border-tvBorder">
@@ -898,6 +1291,9 @@ const App: React.FC = () => {
                                             closedTrades={closedTrades}
                                             onUpdateTrade={updateSLTP}
                                             splitView={chartSplitView}
+                                            focusTimestamp={focusTimestamp}
+                                            championMarkers={championMarkers}
+                                            showTradeLines={showTradeLines}
                                         />
                                 ) : (
                                     <ProChart
@@ -917,7 +1313,7 @@ const App: React.FC = () => {
 
                         {/* --- RIGHT SIDEBAR --- */}
                         <aside 
-                            className={`bg-tvBg border-l border-tvBorder flex flex-col transition-all duration-300 absolute md:relative right-0 h-full z-20 shadow-2xl md:shadow-none ${showRightPanel ? 'translate-x-0' : 'translate-x-full md:hidden'}`}
+                            className={`bg-tvBg border-l border-tvBorder flex flex-col transition-all duration-300 absolute md:relative right-0 h-full overflow-hidden z-20 shadow-2xl md:shadow-none ${showRightPanel ? 'translate-x-0' : 'translate-x-full md:hidden'}`}
                             style={{ width: isMobile ? '100%' : `${sidebarWidth}px` }}
                         >
                             {/* RESIZER HANDLE FOR SIDEBAR */}
@@ -930,71 +1326,100 @@ const App: React.FC = () => {
                                 </div>
                             )}
 
-                            {/* --- GLOBAL MARKET SENTIMENT (FEAR & GREED) - SIDEBAR TOP --- */}
-                            <div className="flex items-center justify-between px-4 py-3 bg-[#131722] border-b border-tvBorder shrink-0 group relative">
-                                {globalSentiment && (
-                                    <div className="flex flex-col">
-                                        <div className="flex items-center gap-2">
-                                            <span className="text-[10px] font-black uppercase text-tvTextMuted tracking-wider">MARKET MOOD</span>
-                                            {/* Info Icon with Tooltip */}
-                                            <div className="group/info relative">
-                                                <svg className="w-3 h-3 text-tvTextMuted hover:text-white cursor-help" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                                                <div className="absolute left-0 top-full mt-2 w-48 p-2 bg-[#1e222d] border border-tvBorder rounded shadow-xl z-50 text-[9px] text-gray-300 hidden group-hover/info:block animate-fade-in">
-                                                    Fonte: <strong>Alternative.me</strong>.
-                                                    <br />
-                                                    Dados agregados de todas as corretoras globais baseados em Volatilidade, Momento, Redes Sociais, Dominância e Trends.
+                            {/* --- MARKET MOOD COMPACT --- */}
+                            <div className="px-2 py-1.5 bg-[#0d1117] border-b border-tvBorder shrink-0">
+                                {globalSentiment ? (() => {
+                                    const score = parseInt(globalSentiment.value);
+                                    const scoreColor = score <= 24 ? '#F23645' : score <= 49 ? '#FF9800' : score === 50 ? '#787b86' : score <= 74 ? '#26a69a' : '#089981';
+                                    const labelColor = score <= 24 ? 'text-[#F23645]' : score <= 49 ? 'text-[#FF9800]' : score <= 74 ? 'text-[#26a69a]' : 'text-[#089981]';
+                                    const hist = globalSentiment.history || [];
+                                    const yesterday = hist[1];
+                                    const avg7 = hist.slice(0, 7).length ? hist.slice(0, 7).reduce((s, h) => s + parseInt(h.value), 0) / hist.slice(0, 7).length : 0;
+                                    const avg30 = hist.length ? hist.reduce((s, h) => s + parseInt(h.value), 0) / hist.length : 0;
+                                    const W = 220, H = 18;
+                                    const vals = [...hist].reverse().map(h => parseInt(h.value));
+                                    const sparkPoints = vals.map((v, i) => {
+                                        const x = vals.length < 2 ? W / 2 : (i / (vals.length - 1)) * W;
+                                        const y = H - 1 - ((v / 100) * (H - 2));
+                                        return `${x.toFixed(1)},${y.toFixed(1)}`;
+                                    }).join(' ');
+                                    return (
+                                        <>
+                                            <div className="flex items-center gap-1.5 mb-1">
+                                                <div className="flex items-baseline gap-1 shrink-0">
+                                                    <span className="text-[20px] font-black tabular-nums leading-none" style={{ color: scoreColor }}>{score}</span>
+                                                    <span className={`text-[8px] font-black uppercase leading-none ${labelColor}`}>{globalSentiment.value_classification}</span>
+                                                </div>
+                                                <div className="flex-1 relative h-1.5 rounded-full overflow-hidden" style={{ background: 'linear-gradient(to right, #F23645 0%, #FF9800 25%, #ffeb3b 48%, #26a69a 55%, #089981 100%)' }}>
+                                                    <div className="absolute top-0 bottom-0 right-0 bg-[#0d1117]/60" style={{ left: `${score}%` }} />
+                                                    <div className="absolute top-1/2 -translate-y-1/2 w-1 h-3 bg-white rounded-sm shadow-lg" style={{ left: `calc(${score}% - 2px)` }} />
+                                                </div>
+                                                {trendInfo && (
+                                                    <div className="flex items-center gap-1 shrink-0">
+                                                        <span className="text-[7px] font-black text-[#00E5FF]">HOT</span>
+                                                        <span className="text-[8px] font-bold text-white">{trendInfo.hotSector}</span>
+                                                        <span className={`text-[7px] px-0.5 rounded font-bold ${trendInfo.hotSectorChange >= 0 ? 'text-[#089981]' : 'text-[#F23645]'}`}>{trendInfo.hotSectorChange > 0 ? '+' : ''}{trendInfo.hotSectorChange.toFixed(1)}%</span>
+                                                    </div>
+                                                )}
+                                                <div className="group/info relative shrink-0">
+                                                    <svg className="w-2.5 h-2.5 text-tvTextMuted hover:text-white cursor-help" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                                                    <div className="absolute right-0 top-full mt-1 w-56 p-2.5 bg-[#1e222d] border border-tvBorder rounded-lg shadow-2xl z-50 text-[8.5px] text-gray-300 hidden group-hover/info:block animate-fade-in leading-relaxed">
+                                                        <p className="font-black text-white mb-1 text-[9px]">Crypto Fear & Greed Index</p>
+                                                        <p className="mb-1">Fonte: <strong className="text-[#C6FF00]">Alternative.me</strong> — atualizado diariamente.</p>
+                                                        <p className="text-tvTextMuted">Calculado a partir de: <strong>Volatilidade</strong> (25%), <strong>Momento/Volume</strong> (25%), <strong>Redes Sociais</strong> (15%), <strong>Dominância BTC</strong> (10%), <strong>Tendências</strong> (10%), <strong>Pesquisas</strong> (15%).</p>
+                                                        <p className="mt-1.5 text-tvTextMuted border-t border-[#2a2e39] pt-1">0–24 Medo Extremo · 25–49 Medo · 50 Neutro · 51–74 Ganância · 75–100 Ganância Extrema</p>
+                                                    </div>
                                                 </div>
                                             </div>
-                                        </div>
-                                        <span className={`text-xs font-black uppercase mt-0.5 ${parseInt(globalSentiment.value) > 50 ? 'text-[#089981]' : parseInt(globalSentiment.value) < 25 ? 'text-[#F23645]' : 'text-[#FF9800]'}`}>
-                                            {globalSentiment.value_classification}
-                                        </span>
-                                    </div>
-                                )}
-                                {/* HOT SECTOR BADGE (ENTERPRISE FEATURE) */}
-                                {trendInfo && (
-                                    <div className="flex flex-col items-end">
-                                        <span className="text-[9px] font-black uppercase text-[#00E5FF] tracking-wider animate-pulse">HOT SECTOR</span>
-                                        <div className="flex items-center gap-1 mt-0.5">
-                                            <span className="text-[10px] font-black text-white">{trendInfo.hotSector}</span>
-                                            <span className={`text-[9px] px-1 rounded ${trendInfo.hotSectorChange >= 0 ? 'bg-[#089981] text-white' : 'bg-[#F23645] text-white'}`}>
-                                                {trendInfo.hotSectorChange > 0 ? '+' : ''}{trendInfo.hotSectorChange.toFixed(1)}%
-                                            </span>
-                                        </div>
+                                            {vals.length > 1 && (
+                                                <div className="flex items-center gap-2">
+                                                    <svg width="100%" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="flex-1" style={{ height: 14 }}>
+                                                        <defs><linearGradient id="fgGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={scoreColor} stopOpacity="0.3" /><stop offset="100%" stopColor={scoreColor} stopOpacity="0" /></linearGradient></defs>
+                                                        <polygon points={`0,${H} ${sparkPoints} ${W},${H}`} fill="url(#fgGrad)" />
+                                                        <polyline points={sparkPoints} fill="none" stroke={scoreColor} strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />
+                                                        {vals.length > 0 && (() => { const lY = H - 1 - ((vals[vals.length - 1] / 100) * (H - 2)); return <circle cx={W} cy={lY} r="2" fill={scoreColor} />; })()}
+                                                    </svg>
+                                                    <div className="flex items-center gap-2 text-[7px] text-tvTextMuted shrink-0">
+                                                        {yesterday && <span>D:<span className="font-bold ml-0.5" style={{ color: parseInt(yesterday.value) <= 24 ? '#F23645' : parseInt(yesterday.value) <= 49 ? '#FF9800' : '#089981' }}>{yesterday.value}</span></span>}
+                                                        <span>7d:<span className="text-white font-bold ml-0.5">{avg7.toFixed(0)}</span></span>
+                                                        <span>30d:<span className="text-white font-bold ml-0.5">{avg30.toFixed(0)}</span></span>
+                                                    </div>
+                                                </div>
+                                            )}
+                                        </>
+                                    );
+                                })() : (
+                                    <div className="flex items-center gap-2 py-1">
+                                        <span className="text-[9px] font-black uppercase text-tvTextMuted tracking-widest">MARKET MOOD</span>
+                                        <div className="flex-1 h-1 bg-[#1e222d] rounded-full" />
                                     </div>
                                 )}
                             </div>
 
-                            {/* ... (Sidebar Tabs and Content - no changes to scanner here, just preserving structure) ... */}
-                            <div className="flex border-b border-tvBorder bg-[#131722] shrink-0 overflow-x-auto no-scrollbar">
-                                <button onClick={() => setSidebarTab('MARKET')} className={`flex-1 min-w-[50px] py-3 text-[9px] font-black uppercase tracking-widest border-b-2 transition-all duration-200 ${sidebarTab === 'MARKET' ? 'border-tvBlue text-tvBlue bg-tvBlue/5' : 'border-transparent text-tvTextMuted hover:text-tvText hover:bg-white/5'}`}>Lista</button>
-                                <button onClick={() => setSidebarTab('PULLBACK')} className={`flex-1 min-w-[50px] py-3 text-[9px] font-black uppercase tracking-widest border-b-2 transition-all duration-200 ${sidebarTab === 'PULLBACK' ? 'border-[#FF9800] text-[#FF9800] bg-[#FF9800]/5' : 'border-transparent text-tvTextMuted hover:text-tvText hover:bg-white/5'}`}>Setup</button>
-                                <button onClick={() => setSidebarTab('MASTER')} className={`flex-1 min-w-[50px] py-3 text-[9px] font-black uppercase tracking-widest border-b-2 transition-all duration-200 ${sidebarTab === 'MASTER' ? 'border-[#E040FB] text-[#E040FB] bg-[#E040FB]/5' : 'border-transparent text-tvTextMuted hover:text-tvText hover:bg-white/5'}`}>Mestre</button>
-                                <button onClick={() => setSidebarTab('TRADES')} className={`flex-1 min-w-[50px] py-3 text-[9px] font-black uppercase tracking-widest border-b-2 transition-all duration-200 relative ${sidebarTab === 'TRADES' ? 'border-[#089981] text-[#089981] bg-[#089981]/5' : 'border-transparent text-tvTextMuted hover:text-tvText hover:bg-white/5'}`}>
-                                    Trades
-                                    {openTrades.length > 0 && <span className="absolute top-1.5 right-1 w-3.5 h-3.5 text-[7px] bg-[#089981] text-black rounded-full flex items-center justify-center font-black shadow-lg shadow-[#089981]/40">{openTrades.length > 9 ? '9+' : openTrades.length}</span>}
+                            {/* SIDEBAR TABS */}
+                            <div className="grid grid-cols-5 border-b border-tvBorder bg-[#0d1117] shrink-0">
+                                <button onClick={() => setSidebarTab('MARKET')} className={`py-1.5 text-[8px] font-black uppercase border-b-2 transition-all duration-150 ${sidebarTab === 'MARKET' ? 'border-tvBlue text-tvBlue bg-tvBlue/5' : 'border-transparent text-[#555e6e] hover:text-white hover:bg-white/5'}`}>Lista</button>
+                                <button onClick={() => setSidebarTab('PULLBACK')} className={`py-1.5 text-[8px] font-black uppercase border-b-2 transition-all duration-150 ${sidebarTab === 'PULLBACK' ? 'border-[#FF9800] text-[#FF9800] bg-[#FF9800]/5' : 'border-transparent text-[#555e6e] hover:text-white hover:bg-white/5'}`}>Setup</button>
+                                <button onClick={() => setSidebarTab('MASTER')} className={`py-1.5 text-[8px] font-black uppercase border-b-2 transition-all duration-150 ${sidebarTab === 'MASTER' ? 'border-[#E040FB] text-[#E040FB] bg-[#E040FB]/5' : 'border-transparent text-[#555e6e] hover:text-white hover:bg-white/5'}`}>Mestre</button>
+                                <button onClick={() => setSidebarTab('TRADES')} className={`py-1.5 text-[8px] font-black uppercase border-b-2 transition-all duration-150 relative ${sidebarTab === 'TRADES' ? 'border-[#089981] text-[#089981] bg-[#089981]/5' : 'border-transparent text-[#555e6e] hover:text-white hover:bg-white/5'}`}>
+                                    Trade{openTrades.length > 0 && <span className="absolute top-0.5 right-0.5 w-3 h-3 text-[6px] bg-[#089981] text-black rounded-full inline-flex items-center justify-center font-black">{openTrades.length > 9 ? '9+' : openTrades.length}</span>}
                                 </button>
-                                <button onClick={() => setSidebarTab('VOLUME')} className={`flex-1 min-w-[50px] py-3 text-[9px] font-black uppercase tracking-widest border-b-2 transition-all duration-200 ${sidebarTab === 'VOLUME' ? 'border-tvTextMuted text-white bg-white/5' : 'border-transparent text-tvTextMuted hover:text-tvText hover:bg-white/5'}`}>Vol</button>
-                                <button onClick={() => setSidebarTab('BACKTEST')} className={`flex-1 min-w-[50px] py-3 text-[9px] font-black uppercase tracking-widest border-b-2 transition-all duration-200 ${sidebarTab === 'BACKTEST' ? 'border-[#C6FF00] text-[#C6FF00] bg-[#C6FF00]/5' : 'border-transparent text-tvTextMuted hover:text-tvText hover:bg-white/5'}`}>Lab</button>
-                                <button onClick={() => { setSidebarTab('INTEL'); getDNA(activeTab.symbol); }} className={`flex-1 min-w-[50px] py-3 text-[9px] font-black uppercase tracking-widest border-b-2 transition-all duration-200 ${sidebarTab === 'INTEL' ? 'border-[#00E5FF] text-[#00E5FF] bg-[#00E5FF]/5' : 'border-transparent text-tvTextMuted hover:text-tvText hover:bg-white/5'}`}>Intel</button>
+                                <button onClick={() => setSidebarTab('CORR')} className={`py-1.5 text-[8px] font-black uppercase border-b-2 transition-all duration-150 ${sidebarTab === 'CORR' ? 'border-[#C6FF00] text-[#C6FF00] bg-[#C6FF00]/5' : 'border-transparent text-[#555e6e] hover:text-white hover:bg-white/5'}`}>
+                                    Corr
+                                </button>
+                                <button onClick={() => setSidebarTab('VOLUME')} className={`py-1.5 text-[8px] font-black uppercase border-b-2 transition-all duration-150 ${sidebarTab === 'VOLUME' ? 'border-white text-white bg-white/5' : 'border-transparent text-[#555e6e] hover:text-white hover:bg-white/5'}`}>Vol</button>
+                                <button onClick={() => setSidebarTab('BACKTEST')} className={`py-1.5 text-[8px] font-black uppercase border-b-2 transition-all duration-150 ${sidebarTab === 'BACKTEST' ? 'border-[#C6FF00] text-[#C6FF00] bg-[#C6FF00]/5' : 'border-transparent text-[#555e6e] hover:text-white hover:bg-white/5'}`}>Lab</button>
+                                <button onClick={() => { setSidebarTab('INTEL'); getDNA(activeTab.symbol); }} className={`py-1.5 text-[8px] font-black uppercase border-b-2 transition-all duration-150 ${sidebarTab === 'INTEL' ? 'border-[#00E5FF] text-[#00E5FF] bg-[#00E5FF]/5' : 'border-transparent text-[#555e6e] hover:text-white hover:bg-white/5'}`}>Intel</button>
+                                <button onClick={() => setSidebarTab('CHAMPION')} className={`py-1.5 text-[8px] font-black uppercase border-b-2 transition-all duration-150 ${sidebarTab === 'CHAMPION' ? 'border-[#E040FB] text-[#E040FB] bg-[#E040FB]/5' : 'border-transparent text-[#555e6e] hover:text-white hover:bg-white/5'}`}>Camp.</button>
                             </div>
 
-                            <div className="flex-1 overflow-hidden flex flex-col bg-tvBg">
+                            <div className="flex-1 min-h-0 overflow-hidden flex flex-col bg-tvBg">
 
                                 {/* WATCHLIST WITH SECTOR TABS */}
                                 {sidebarTab === 'MARKET' && (
-                                    <div className="flex flex-col h-full animate-fade-in">
-                                        {/* HEADER INFO */}
-                                        <div className="px-4 py-3 bg-[#1e222d] border-b border-tvBorder">
-                                            <div className="flex items-center gap-2 mb-1">
-                                                <span className="w-1.5 h-3 bg-tvBlue rounded-full"></span>
-                                                <h3 className="text-[10px] text-white font-black uppercase tracking-widest">Monitor Global</h3>
-                                            </div>
-                                            <p className="text-[8px] text-tvTextMuted leading-relaxed uppercase font-bold opacity-60">Acompanhamento em tempo real de ativos e setores estratégicos.</p>
-                                        </div>
-
+                                    <div className="flex flex-col h-full min-h-0 animate-fade-in">
                                         {/* EXCHANGE SELECTOR */}
-                                        <div className="p-2 border-b border-[#1e222d] bg-[#131722]/50 shrink-0">
+                                        <div className="p-1.5 border-b border-[#1e222d] bg-[#131722]/50 shrink-0">
                                             <ExchangeSelector
                                                 selectedExchange={selectedExchange}
                                                 onExchangeChange={setSelectedExchange}
@@ -1003,24 +1428,24 @@ const App: React.FC = () => {
                                         </div>
 
                                         {/* SECTOR TABS */}
-                                        <div className="flex overflow-x-auto no-scrollbar p-2 gap-2 border-b border-[#1e222d] shrink-0 bg-[#0d1117]">
+                                        <div className="flex overflow-x-auto no-scrollbar px-1.5 py-1 gap-1 border-b border-[#1e222d] shrink-0 bg-[#0d1117]">
                                             {['ALL', 'AI', 'DEFI', 'L1', 'GAMING', 'MEME'].map(f => (
                                                 <button
                                                     key={f}
                                                     onClick={() => setWatchlistFilter(f as WatchlistFilter)}
-                                                    className={`px-3 py-1 rounded text-[9px] font-black whitespace-nowrap transition-all border uppercase tracking-tighter ${watchlistFilter === f ? 'bg-tvBlue text-white border-tvBlue shadow-lg shadow-tvBlue/20' : 'bg-[#1e222d] text-tvTextMuted border-[#2a2e39] hover:text-white hover:border-tvBlue/40'}`}
+                                                    className={`px-2 py-0.5 rounded text-[8px] font-black whitespace-nowrap transition-all border uppercase ${watchlistFilter === f ? 'bg-tvBlue text-white border-tvBlue' : 'bg-transparent text-[#555e6e] border-[#2a2e39] hover:text-white hover:border-tvBlue/40'}`}
                                                 >
                                                     {f}
                                                 </button>
                                             ))}
                                         </div>
 
-                                        <div className="p-2 border-b border-tvBorder shrink-0 bg-[#1e222d]">
-                                            <div className="relative group">
-                                                <input type="text" placeholder="BUSCAR ATIVO..." value={searchTerm} onChange={e => setSearchTerm(e.target.value)}
-                                                    className="w-full bg-[#131722] border border-tvBorder rounded px-3 py-2 text-[10px] font-bold text-white focus:border-tvBlue focus:outline-none transition-all pl-8 placeholder:text-tvTextMuted"
+                                        <div className="px-1.5 py-1 border-b border-tvBorder shrink-0 bg-[#0d1117]">
+                                            <div className="relative">
+                                                <input type="text" placeholder="Buscar ativo..." value={searchTerm} onChange={e => setSearchTerm(e.target.value)}
+                                                    className="w-full bg-[#131722] border border-[#2a2e39] rounded px-2.5 py-1 text-[9px] font-bold text-white focus:border-tvBlue focus:outline-none transition-all pl-6 placeholder:text-[#555e6e]"
                                                 />
-                                                <svg className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-tvTextMuted group-focus-within:text-tvBlue transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+                                                <svg className="w-3 h-3 absolute left-1.5 top-1/2 -translate-y-1/2 text-[#555e6e]" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
                                             </div>
                                         </div>
                                         <div className="flex-1 overflow-y-auto custom-scrollbar">
@@ -1112,49 +1537,31 @@ const App: React.FC = () => {
 
                                 {/* ─── AGULHADA BB PULLBACK TAB ─────────────────────────────── */}
                                 {sidebarTab === 'PULLBACK' && (
-                                    <div className="flex flex-col h-full animate-fade-in bg-[#131722]">
+                                    <div className="flex flex-col h-full min-h-0 animate-fade-in bg-[#131722]">
 
                                 {/* Header */}
-                                        <div className="shrink-0 px-4 py-3 border-b border-tvBorder bg-[#1e222d]">
-                                            <div className="flex items-center justify-between mb-2">
-                                                <div>
-                                                    <div className="flex items-center gap-2 mb-1">
-                                                        <span className="w-1.5 h-3 bg-[#FF9800] rounded-full"></span>
-                                                        <h3 className="text-[10px] text-white font-black uppercase tracking-widest">Rastreador de Pullback</h3>
-                                                    </div>
-                                                    <p className="text-[8px] text-tvTextMuted leading-relaxed font-bold uppercase opacity-60">Detecta agulhadas de Didi com retorno tático à Banda de Bollinger.</p>
+                                        <div className="shrink-0 px-3 py-2 border-b border-tvBorder bg-[#1e222d]">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <div className="flex items-center gap-1.5">
+                                                    <span className="w-1 h-2.5 bg-[#FF9800] rounded-full"></span>
+                                                    <span className="text-[9px] text-white font-black uppercase">Pullback</span>
+                                                    <span className="text-[7px] text-[#555e6e] font-bold hidden sm:inline">Didi + BB</span>
                                                 </div>
-                                                <div className="flex items-center gap-2">
+                                                <div className="flex items-center gap-1.5">
                                                     <select
                                                         value={pullbackTF}
                                                         onChange={e => setPullbackTF(e.target.value)}
                                                         disabled={isPullbackRunning}
-                                                        className="bg-[#131722] border border-tvBorder text-[8px] rounded px-1 py-1 text-white focus:border-[#FF9800] outline-none disabled:opacity-50 font-bold"
+                                                        className="bg-[#131722] border border-[#2a2e39] text-[8px] rounded px-1 py-0.5 text-white focus:border-[#FF9800] outline-none disabled:opacity-50 font-bold"
                                                     >
                                                         {['5m','15m','1h','4h'].map(tf => <option key={tf} value={tf}>{tf}</option>)}
                                                     </select>
                                                     <button
                                                         onClick={() => runPullback(watchlist, pullbackTF, defaultCapital)}
-                                                        className={`text-[8px] font-black uppercase px-3 py-1.5 rounded transition-all shadow-lg ${isPullbackRunning ? 'bg-[#F23645] text-white animate-pulse shadow-tvRed/20' : 'bg-[#FF9800] text-black hover:bg-[#ffb74d] shadow-[#FF9800]/20'}`}
+                                                        className={`text-[8px] font-black uppercase px-2.5 py-1 rounded transition-all ${isPullbackRunning ? 'bg-[#F23645] text-white animate-pulse' : 'bg-[#FF9800] text-black hover:bg-[#ffb74d]'}`}
                                                     >
-                                                        {isPullbackRunning ? 'CANCELAR' : 'VARRER AGORA'}
+                                                        {isPullbackRunning ? 'CANCELAR' : 'VARRER'}
                                                     </button>
-                                                </div>
-                                            </div>
-
-                                            {/* Como funciona */}
-                                            <div className="grid grid-cols-3 gap-2 mt-3">
-                                                <div className="bg-[#131722]/50 rounded-lg px-2 py-2 border border-[#2a2e39] text-center flex flex-col items-center">
-                                                    <div className="text-[#FF9800] text-[10px] font-black mb-0.5">01</div>
-                                                    <div className="text-[7px] text-tvTextMuted uppercase font-black leading-tight">Agulhada Didi<br/>Recente</div>
-                                                </div>
-                                                <div className="bg-[#131722]/50 rounded-lg px-2 py-2 border border-[#2a2e39] text-center flex flex-col items-center">
-                                                    <div className="text-[#FF9800] text-[10px] font-black mb-0.5">02</div>
-                                                    <div className="text-[7px] text-tvTextMuted uppercase font-black leading-tight">Toque na<br/>Banda BB</div>
-                                                </div>
-                                                <div className="bg-[#131722]/50 rounded-lg px-2 py-2 border border-[#2a2e39] text-center flex flex-col items-center">
-                                                    <div className="text-[#FF9800] text-[10px] font-black mb-0.5">03</div>
-                                                    <div className="text-[7px] text-tvTextMuted uppercase font-black leading-tight">Tendência 4H<br/>Confirmada</div>
                                                 </div>
                                             </div>
                                         </div>
@@ -1275,76 +1682,114 @@ const App: React.FC = () => {
 
                                 {/* SINAL MESTRE — Kim Paloschi multi-TF */}
                                 {sidebarTab === 'MASTER' && (
-                                    <div className="flex flex-col h-full animate-fade-in bg-[#131722]">
+                                    <div className="flex flex-col h-full min-h-0 animate-fade-in bg-[#131722]">
 
                                 {/* Header */}
-                                        <div className="shrink-0 px-4 py-3 border-b border-tvBorder bg-[#1e222d]">
-                                            <div className="flex items-center justify-between mb-3">
-                                                <div>
-                                                    <div className="flex items-center gap-2 mb-1">
-                                                        <span className="w-1.5 h-3 bg-[#E040FB] rounded-full shadow-[0_0_8px_#E040FB]"></span>
-                                                        <h3 className="text-[10px] text-white font-black uppercase tracking-widest text-[#E040FB]">Sinal Mestre Kim (Multi-TF)</h3>
-                                                    </div>
-                                                    <p className="text-[8px] text-tvTextMuted leading-relaxed font-bold uppercase opacity-60">Confluência algorítmica em 15m, 1h, 4h e 1d para alta precisão.</p>
+                                        <div className="shrink-0 px-2 pt-2 pb-1.5 border-b border-tvBorder bg-[#1e222d]">
+                                            {/* Row 1: title + view toggle + scan */}
+                                            <div className="flex items-center gap-1.5 mb-2">
+                                                <span className="w-1 h-2.5 bg-[#E040FB] rounded-full shadow-[0_0_6px_#E040FB] shrink-0"></span>
+                                                <span className="text-[9px] font-black text-[#E040FB] uppercase flex-1">Mestre Multi-TF</span>
+                                                <div className="flex rounded overflow-hidden border border-[#2a2e39] bg-[#131722] shrink-0">
+                                                    <button onClick={() => setMasterViewMode('LIST')} className={`px-2 py-0.5 text-[7px] font-black uppercase transition-all ${masterViewMode === 'LIST' ? 'bg-[#E040FB] text-black' : 'text-[#555e6e] hover:text-white'}`}>LIST</button>
+                                                    <button onClick={() => setMasterViewMode('MATRIX')} className={`px-2 py-0.5 text-[7px] font-black uppercase transition-all ${masterViewMode === 'MATRIX' ? 'bg-[#C6FF00] text-black' : 'text-[#555e6e] hover:text-white'}`}>MTX</button>
                                                 </div>
-                                                <div className="flex items-center gap-2">
-                                                    <select
-                                                        value={masterMinConvergence}
-                                                        onChange={e => setMasterMinConvergence(Number(e.target.value) as 2 | 3 | 4)}
-                                                        disabled={isMasterRunning}
-                                                        className="bg-[#131722] border border-tvBorder text-[8px] rounded px-1.5 py-1 text-white focus:border-[#E040FB] outline-none disabled:opacity-50 font-bold"
-                                                    >
-                                                        <option value={2}>≥ 2 TFs</option>
-                                                        <option value={3}>≥ 3 TFs</option>
-                                                        <option value={4}>4 TFs</option>
-                                                    </select>
-                                                    <button
-                                                        onClick={() => runMaster(watchlist, defaultCapital, masterMinConvergence, masterCombineVolume)}
-                                                        className={`text-[8px] font-black uppercase px-3 py-1.5 rounded-lg transition-all duration-300 shadow-lg ${isMasterRunning ? 'bg-[#F23645] text-white animate-pulse shadow-tvRed/20' : 'bg-[#E040FB] text-white hover:bg-[#f062ff] shadow-[#E040FB]/20'}`}
-                                                    >
-                                                        {isMasterRunning ? 'CANCELAR' : 'INICIAR SCAN'}
-                                                    </button>
-                                                </div>
-                                            </div>
-
-                                            {/* LIST / MATRIX toggle + VOLUME toggle */}
-                                            <div className="flex flex-col gap-2 mb-3">
-                                                <div className="flex rounded-lg overflow-hidden border border-[#2a2e39] bg-[#131722] p-0.5">
-                                                    <button onClick={() => setMasterViewMode('LIST')} className={`flex-1 py-1.5 text-[8px] font-black uppercase transition-all duration-300 rounded-md ${masterViewMode === 'LIST' ? 'bg-[#E040FB] text-black shadow-lg shadow-[#E040FB40]' : 'text-tvTextMuted hover:text-white hover:bg-white/5'}`}>
-                                                        LISTA
-                                                    </button>
-                                                    <button onClick={() => setMasterViewMode('MATRIX')} className={`flex-1 py-1.5 text-[8px] font-black uppercase transition-all duration-300 rounded-md flex items-center justify-center gap-1 ${masterViewMode === 'MATRIX' ? 'bg-[#C6FF00] text-black shadow-lg shadow-[#C6FF0040]' : 'text-tvTextMuted hover:text-white hover:bg-white/5'}`}>
-                                                        ●●● MATRIX
-                                                    </button>
-                                                </div>
-
-                                                <button 
-                                                    onClick={() => setMasterCombineVolume(!masterCombineVolume)}
-                                                    className={`w-full py-1.5 px-3 rounded-lg border text-[8px] font-black uppercase tracking-widest flex items-center justify-between transition-all duration-300 ${masterCombineVolume ? 'bg-[#00E5FF]/10 border-[#00E5FF]/40 text-[#00E5FF] shadow-[0_0_10px_#00E5FF15]' : 'bg-[#131722] border-[#2a2e39] text-tvTextMuted'}`}
+                                                <button
+                                                    onClick={() => {
+                                                        const activePreset = Object.entries(masterPresets).find(([,c]) =>
+                                                            c.conv === masterMinConvergence && c.vol === masterCombineVolume && c.bb === masterPullbackBand
+                                                        );
+                                                        const cfg = activePreset ? activePreset[1] : null;
+                                                        const filters: MasterIndicatorFilter | undefined = cfg ? {
+                                                            minAdx: cfg.minAdx, requireDidi: cfg.requireDidi, maxDidiAgo: cfg.maxDidiAgo,
+                                                            requireBBOpen: cfg.requireBBOpen,
+                                                            stochBuyMax: cfg.stochBuyMax, stochSellMin: cfg.stochSellMin,
+                                                            rsiBuyMax: cfg.rsiBuyMax, rsiSellMin: cfg.rsiSellMin,
+                                                            minRvolConv: cfg.minRvolConv,
+                                                        } : undefined;
+                                                        runMaster(watchlist, defaultCapital, masterMinConvergence, masterCombineVolume, masterPullbackBand, cfg?.minRvol ?? 2.5, filters);
+                                                    }}
+                                                    className={`text-[8px] font-black uppercase px-2.5 py-1 rounded transition-all duration-200 shrink-0 ${isMasterRunning ? 'bg-[#F23645] text-white animate-pulse' : 'bg-[#E040FB] text-white hover:bg-[#f062ff]'}`}
                                                 >
-                                                    <div className="flex items-center gap-2">
-                                                        <div className={`w-1.5 h-1.5 rounded-full ${masterCombineVolume ? 'bg-[#00E5FF] animate-pulse shadow-[0_0_5px_#00E5FF]' : 'bg-gray-600'}`}></div>
-                                                        <span>Análise de Volume Matrix</span>
-                                                    </div>
-                                                    <span className={masterCombineVolume ? 'text-[#00E5FF]' : 'text-tvTextMuted'}>{masterCombineVolume ? 'ATIVO' : 'DESATIVADO'}</span>
+                                                    {isMasterRunning ? '■ STOP' : '▶ SCAN'}
                                                 </button>
                                             </div>
 
-                                            {/* Legenda badges */}
-                                            <div className="grid grid-cols-3 gap-2 mt-3">
-                                                <div className="bg-[#131722]/50 rounded-lg px-2 py-1.5 border border-[#2a2e39] text-center flex flex-col items-center">
-                                                    <div className="text-[#FFD700] font-black text-[9px] mb-0.5 tracking-widest">★★★★</div>
-                                                    <div className="text-[7px] text-tvTextMuted uppercase font-black opacity-60">Grand Master</div>
-                                                </div>
-                                                <div className="bg-[#131722]/50 rounded-lg px-2 py-1.5 border border-[#2a2e39] text-center flex flex-col items-center">
-                                                    <div className="text-[#E040FB] font-black text-[9px] mb-0.5 tracking-widest">★★★</div>
-                                                    <div className="text-[7px] text-tvTextMuted uppercase font-black opacity-60">Master</div>
-                                                </div>
-                                                <div className="bg-[#131722]/50 rounded-lg px-2 py-1.5 border border-[#2a2e39] text-center flex flex-col items-center">
-                                                    <div className="text-[#B39DDB] font-black text-[9px] mb-0.5 tracking-widest">★★</div>
-                                                    <div className="text-[7px] text-tvTextMuted uppercase font-black opacity-60">Setup</div>
-                                                </div>
-                                            </div>
+                                            {/* Row 2: preset strategy buttons */}
+                                            {(() => {
+                                                const presets = [
+                                                    { id: 'grand',    label: 'GRAND',  stars: '★★★★', color: '#FFD700',
+                                                      desc: 'Máxima confluência: todos os 4 timeframes (15m, 1h, 4h, 1d) apontando na mesma direção. Sinal raro e de alta confiança.' },
+                                                    { id: 'master',   label: 'MESTRE', stars: '★★★',  color: '#E040FB',
+                                                      desc: 'Alta confluência: 3 de 4 timeframes convergindo. Tendência forte confirmada em múltiplas escalas de tempo.' },
+                                                    { id: 'setup',    label: 'SETUP',  stars: '★★',   color: '#B39DDB',
+                                                      desc: 'Confluência básica: 2 de 4 timeframes alinhados. Bom para identificar setups emergentes antes de se consolidar.' },
+                                                    { id: 'volume',   label: 'VOL+',   stars: '⚡',   color: '#00E5FF',
+                                                      desc: 'Volume explosivo: inclui sinais onde RVOL ≥ limiar configurado, mesmo sem confluência máxima. Captura breakouts de volume.' },
+                                                    { id: 'pullback', label: 'BB PB',  stars: '↩',    color: '#FF9800',
+                                                      desc: 'Pullback na Banda: exige que o preço tenha tocado a Bollinger Band inferior (BUY) ou superior (SELL) nos últimos 3 candles. Ideal para entradas em reversão.' },
+                                                ];
+                                                const getConf = (id: string) => masterPresets[id] ?? DEFAULT_MASTER_PRESETS[id];
+                                                const activeId = presets.find(p => {
+                                                    const c = getConf(p.id);
+                                                    return c.conv === masterMinConvergence && c.vol === masterCombineVolume && c.bb === masterPullbackBand;
+                                                })?.id ?? null;
+                                                return (
+                                                    <div className="grid grid-cols-5 gap-1">
+                                                        {presets.map(p => {
+                                                            const cfg = getConf(p.id);
+                                                            const isActive = activeId === p.id;
+                                                            // Count active indicator filters
+                                                            const activeFilters = [
+                                                                cfg.minAdx > 0, cfg.requireDidi, cfg.requireBBOpen,
+                                                                cfg.stochBuyMax < 100 || cfg.stochSellMin > 0,
+                                                                cfg.rsiBuyMax < 100 || cfg.rsiSellMin > 0,
+                                                                cfg.minRvolConv > 1,
+                                                            ].filter(Boolean).length;
+                                                            return (
+                                                                <div key={p.id} className="relative group/preset">
+                                                                    <button
+                                                                        onClick={() => openPresetEdit(p.id)}
+                                                                        className="w-full flex flex-col items-center py-1.5 px-1 rounded border transition-all duration-150"
+                                                                        style={{
+                                                                            borderColor: isActive ? `${p.color}60` : '#2a2e39',
+                                                                            backgroundColor: isActive ? `${p.color}15` : 'transparent',
+                                                                            color: isActive ? p.color : '#555e6e',
+                                                                        }}
+                                                                    >
+                                                                        <span className="text-[10px] leading-none mb-0.5">{p.stars}</span>
+                                                                        <span className="text-[7px] font-black uppercase leading-none">{p.label}</span>
+                                                                        {activeFilters > 0 && (
+                                                                            <span className="text-[6px] font-black mt-0.5 px-1 rounded-full"
+                                                                                style={{ color: p.color, backgroundColor: `${p.color}25` }}>
+                                                                                {activeFilters}F
+                                                                            </span>
+                                                                        )}
+                                                                    </button>
+                                                                    {/* Info tooltip */}
+                                                                    <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 z-50 hidden group-hover/preset:block pointer-events-none">
+                                                                        <div className="bg-[#0d0f16] border rounded-lg px-2.5 py-2 text-[8px] w-44 shadow-xl leading-relaxed"
+                                                                            style={{ borderColor: `${p.color}40`, color: p.color }}>
+                                                                            <div className="font-black uppercase mb-1 flex items-center gap-1">
+                                                                                <span>{p.stars}</span>
+                                                                                <span>{p.label}</span>
+                                                                                <span className="ml-auto text-[7px] opacity-60">{cfg.conv}TF{cfg.vol ? ' +VOL' : ''}{cfg.bb ? ' +BB' : ''}</span>
+                                                                            </div>
+                                                                            <p className="text-[#787b86] font-normal leading-snug">{p.desc}</p>
+                                                                        </div>
+                                                                    </div>
+                                                                    {/* Edit button */}
+                                                                    <button
+                                                                        onClick={(e) => { e.stopPropagation(); openPresetEdit(p.id); }}
+                                                                        className="absolute top-0.5 right-0.5 opacity-0 group-hover/preset:opacity-100 transition-opacity text-[7px] text-[#787b86] hover:text-white bg-[#1e222d] rounded p-0.5 leading-none z-10"
+                                                                        title="Editar parâmetros"
+                                                                    >⚙</button>
+                                                                </div>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                );
+                                            })()}
                                         </div>
 
                                         {/* Barra de progresso */}
@@ -1394,11 +1839,13 @@ const App: React.FC = () => {
                                                                 ))}
                                                                 <span className="text-[8px] text-tvTextMuted font-black uppercase text-right w-8">MAX</span>
                                                             </div>
-                                                            {masterSignals.map((sig: MasterSignal) => (
+                                                            {masterSignals.map((sig: MasterSignal) => {
+                                                                const isOpenTrade = openTrades.some(t => t.symbol === sig.symbol && t.status === 'OPEN');
+                                                                return (
                                                                 <div 
                                                                     key={sig.symbol} 
                                                                     onClick={() => handleOpenSymbol(sig.symbol, '1h')}
-                                                                    className="grid grid-cols-[1fr_auto_auto_auto_auto_auto] gap-x-3 px-4 py-3 cursor-pointer hover:bg-white/5 border-b border-[#1e222d] items-center transition-colors group relative"
+                                                                    className={`grid grid-cols-[1fr_auto_auto_auto_auto_auto] gap-x-3 px-4 py-3 cursor-pointer hover:bg-white/5 border-b border-[#1e222d] items-center transition-colors group relative ${isOpenTrade ? 'bg-[#C6FF00]/10 border-l-2 border-l-[#C6FF00]' : ''}`}
                                                                 >
                                                                     <div className="flex flex-col min-w-0">
                                                                         <div className="flex items-center gap-2">
@@ -1444,7 +1891,8 @@ const App: React.FC = () => {
                                                                         <span className="text-[7px] text-tvTextMuted font-bold">RVOL</span>
                                                                     </div>
                                                                 </div>
-                                                            ))}
+                                                                );
+                                                            })}
                                                         </div>
                                                     ) : (
                                                         <div className="flex flex-col divide-y divide-[#1e222d] animate-fade-in">
@@ -1460,8 +1908,9 @@ const App: React.FC = () => {
                                                                     n.has(cardKey) ? n.delete(cardKey) : n.add(cardKey);
                                                                     return n;
                                                                 });
+                                                                const isOpenTrade = openTrades.some(t => t.symbol === sig.symbol && t.status === 'OPEN');
                                                                 return (
-                                                                    <div key={cardKey} className="border-b border-[#1e222d]">
+                                                                    <div key={cardKey} className={`border-b border-[#1e222d] ${isOpenTrade ? 'bg-[#C6FF00]/10 border-l-2 border-l-[#C6FF00]' : ''}`}>
                                                                         <div
                                                                             onClick={toggleExpand}
                                                                             className="px-3 py-2 cursor-pointer hover:bg-[#1e222d] transition-colors flex items-center gap-2"
@@ -1564,39 +2013,29 @@ const App: React.FC = () => {
 
                                 {/* VOLUME FLOW SCANNER TAB */}
                                 {sidebarTab === 'VOLUME' && (
-                                    <div className="flex flex-col h-full animate-fade-in bg-[#131722]">
-                                        {/* Header */}
-                                        <div className="px-3 py-2 border-b border-tvBorder bg-[#1e222d] flex flex-col gap-2">
-                                            <div className="flex justify-between items-center">
-                                                <span className="text-[9px] font-black uppercase tracking-widest text-[#00E5FF]">Fluxo de Volume (RVOL)</span>
-                                                <div className="flex items-center gap-2">
-                                                    {volumeViewMode === 'SIMPLE' && (
-                                                        <select
-                                                            value={volumeScanInterval}
-                                                            onChange={(e) => setVolumeScanInterval(e.target.value)}
-                                                            disabled={isVolumeScanning}
-                                                            className="bg-[#131722] border border-tvBorder text-[8px] rounded px-1 py-0.5 text-white focus:border-[#C6FF00] outline-none disabled:opacity-50"
-                                                        >
-                                                            {intervals.map(i => <option key={i} value={i}>{i}</option>)}
-                                                        </select>
-                                                    )}
-                                                    <button
-                                                        onClick={volumeViewMode === 'SIMPLE' ? runVolumeScanner : runVolumeMultiScanner}
-                                                        className={`text-[8px] font-bold uppercase px-2 py-1 rounded transition-colors ${isVolumeScanning ? 'bg-tvRed text-white animate-pulse' : 'bg-[#2a2e39] text-[#C6FF00] hover:bg-[#363a45]'}`}
-                                                    >
-                                                        {isVolumeScanning ? 'Parar' : 'Rastrear'}
-                                                    </button>
-                                                </div>
+                                    <div className="flex flex-col h-full min-h-0 animate-fade-in bg-[#131722]">
+                                        {/* Header compact */}
+                                        <div className="px-3 py-1.5 border-b border-tvBorder bg-[#1e222d] flex items-center gap-1.5 shrink-0">
+                                            <div className="flex rounded overflow-hidden border border-[#2a2e39] shrink-0">
+                                                <button onClick={() => setVolumeViewMode('SIMPLE')} className={`px-2 py-0.5 text-[7px] font-black uppercase transition-colors ${volumeViewMode === 'SIMPLE' ? 'bg-[#00E5FF] text-black' : 'text-[#555e6e] hover:text-white'}`}>Simples</button>
+                                                <button onClick={() => setVolumeViewMode('MATRIX')} className={`px-2 py-0.5 text-[7px] font-black uppercase transition-colors ${volumeViewMode === 'MATRIX' ? 'bg-[#C6FF00] text-black' : 'text-[#555e6e] hover:text-white'}`}>Matrix</button>
                                             </div>
-                                            {/* SIMPLE / MATRIX toggle */}
-                                            <div className="flex rounded overflow-hidden border border-[#2a2e39]">
-                                                <button onClick={() => setVolumeViewMode('SIMPLE')} className={`flex-1 py-1 text-[8px] font-bold uppercase transition-colors ${volumeViewMode === 'SIMPLE' ? 'bg-[#00E5FF] text-black' : 'bg-[#131722] text-tvTextMuted hover:text-white'}`}>
-                                                    SIMPLES
-                                                </button>
-                                                <button onClick={() => setVolumeViewMode('MATRIX')} className={`flex-1 py-1 text-[8px] font-bold uppercase transition-colors flex items-center justify-center gap-1 ${volumeViewMode === 'MATRIX' ? 'bg-[#C6FF00] text-black' : 'bg-[#131722] text-tvTextMuted hover:text-white'}`}>
-                                                    ●●●● MATRIX
-                                                </button>
-                                            </div>
+                                            {volumeViewMode === 'SIMPLE' && (
+                                                <select
+                                                    value={volumeScanInterval}
+                                                    onChange={(e) => setVolumeScanInterval(e.target.value)}
+                                                    disabled={isVolumeScanning}
+                                                    className="bg-[#131722] border border-[#2a2e39] text-[8px] rounded px-1 py-0.5 text-white focus:border-[#C6FF00] outline-none disabled:opacity-50 font-bold"
+                                                >
+                                                    {intervals.map(i => <option key={i} value={i}>{i}</option>)}
+                                                </select>
+                                            )}
+                                            <button
+                                                onClick={volumeViewMode === 'SIMPLE' ? runVolumeScanner : runVolumeMultiScanner}
+                                                className={`ml-auto text-[8px] font-black uppercase px-2.5 py-0.5 rounded transition-colors ${isVolumeScanning ? 'bg-[#F23645] text-white animate-pulse' : 'bg-[#2a2e39] text-[#C6FF00] hover:bg-[#363a45]'}`}
+                                            >
+                                                {isVolumeScanning ? 'Parar' : 'Rastrear'}
+                                            </button>
                                         </div>
 
                                         {/* Progress Bar */}
@@ -1620,8 +2059,9 @@ const App: React.FC = () => {
                                                 ) : (
                                                     volumeResults.map((item) => {
                                                         const percentage = Math.min((item.rvol / 5) * 100, 100);
+                                                        const isOpenTrade = openTrades.some(t => t.symbol === item.symbol && t.status === 'OPEN');
                                                         return (
-                                                            <div key={item.symbol} onClick={() => handleOpenSymbol(item.symbol, volumeScanInterval)} className="relative flex flex-col px-3 py-2.5 cursor-pointer hover:bg-[#2a2e39] border-b border-[#1e222d] group overflow-hidden gap-1">
+                                                            <div key={item.symbol} onClick={() => handleOpenSymbol(item.symbol, volumeScanInterval)} className={`relative flex flex-col px-3 py-2.5 cursor-pointer hover:bg-[#2a2e39] border-b border-[#1e222d] group overflow-hidden gap-1 ${isOpenTrade ? 'bg-[#C6FF00]/10 border-l-2 border-l-[#C6FF00]' : ''}`}>
                                                                 <div className="flex justify-between items-center z-10">
                                                                     <div className="flex items-center gap-2">
                                                                         <span className={`w-1.5 h-1.5 rounded-full ${item.status === 'EXPLOSION' ? 'bg-[#C6FF00] animate-pulse' : 'bg-[#00E5FF]'}`}></span>
@@ -1669,8 +2109,10 @@ const App: React.FC = () => {
                                                         )}
                                                     </div>
                                                 ) : (
-                                                    volumeMultiResults.map((item) => (
-                                                        <div key={item.symbol} onClick={() => handleOpenSymbol(item.symbol, '1h')} className="grid grid-cols-[1fr_auto_auto_auto_auto_auto] gap-x-3 px-3 py-2 cursor-pointer hover:bg-[#2a2e39] border-b border-[#1e222d] items-center">
+                                                    volumeMultiResults.map((item) => {
+                                                        const isOpenTrade = openTrades.some(t => t.symbol === item.symbol && t.status === 'OPEN');
+                                                        return (
+                                                        <div key={item.symbol} onClick={() => handleOpenSymbol(item.symbol, '1h')} className={`grid grid-cols-[1fr_auto_auto_auto_auto_auto] gap-x-3 px-3 py-2 cursor-pointer hover:bg-[#2a2e39] border-b border-[#1e222d] items-center ${isOpenTrade ? 'bg-[#C6FF00]/10 border-l-2 border-l-[#C6FF00]' : ''}`}>
                                                             <div className="flex flex-col min-w-0">
                                                                 <span className="text-[10px] font-bold text-white truncate">{item.symbol.replace('USDT','')}</span>
                                                                 <span className={`text-[8px] ${item.change >= 0 ? 'text-[#089981]' : 'text-[#F23645]'}`}>{item.change > 0 ? '+' : ''}{item.change.toFixed(1)}%</span>
@@ -1685,7 +2127,8 @@ const App: React.FC = () => {
                                                             })}
                                                             <span className="text-[9px] font-black text-right font-mono" style={{ color: item.maxRvol > 2.5 ? '#C6FF00' : item.maxRvol > 1.5 ? '#00E5FF' : '#787b86' }}>{item.maxRvol.toFixed(1)}x</span>
                                                         </div>
-                                                    ))
+                                                        );
+                                                    })
                                                 )}
                                             </div>
                                         )}
@@ -1694,7 +2137,7 @@ const App: React.FC = () => {
 
                                 {/* TRADE MONITOR TAB */}
                                 {sidebarTab === 'TRADES' && (
-                                    <div className="flex flex-col h-full min-h-0 animate-fade-in overflow-hidden" style={{ flex: '1 1 0' }}>
+                                    <div className="flex flex-col h-full min-h-0 animate-fade-in">
                                         <TradeMonitor
                                             openTrades={openTrades}
                                             closedTrades={closedTrades}
@@ -1715,7 +2158,7 @@ const App: React.FC = () => {
 
                                 {/* BACKTEST / STRATEGY LAB TAB */}
                                 {sidebarTab === 'BACKTEST' && (
-                                    <div className="flex flex-col h-full animate-fade-in">
+                                    <div className="flex flex-col h-full min-h-0 animate-fade-in">
                                         <BacktestPanel
                                             symbol={activeTab.symbol}
                                             watchlist={watchlist}
@@ -1730,7 +2173,7 @@ const App: React.FC = () => {
 
                                 {/* INTEL TAB — DNA + Futures + Signals */}
                                 {sidebarTab === 'INTEL' && (
-                                    <div className="flex flex-col h-full animate-fade-in">
+                                    <div className="flex flex-col h-full min-h-0 animate-fade-in">
                                         <CoinIntelPanel
                                             symbol={activeTab.symbol}
                                             dna={dnaProfiles[activeTab.symbol] ?? null}
@@ -1738,6 +2181,34 @@ const App: React.FC = () => {
                                             dnaProgress={dnaProgress[activeTab.symbol]}
                                             onBuildDNA={buildDNA}
                                         />
+                                    </div>
+                                )}
+
+                                {/* CHAMPION ANALYZER TAB */}
+                                {sidebarTab === 'CHAMPION' && (
+                                    <div className="flex flex-col h-full min-h-0 animate-fade-in">
+                                        <ChampionPanel
+                                            traders={championTraders}
+                                            analyzing={championAnalyzing}
+                                            analyzeProgress={championAnalyzeProgress}
+                                            addTrader={addChampionTrader}
+                                            removeTrader={removeChampionTrader}
+                                            importTrades={importChampionTrades}
+                                            analyzeAll={analyzeChampionAll}
+                                            clearAll={clearChampionAll}
+                                            clearTraderTrades={clearChampionTraderTrades}
+                                            onOpenSymbol={(symbol, interval, timestamp) => {
+                                                handleOpenSymbol(symbol, interval);
+                                                if (timestamp) setFocusTimestamp(timestamp);
+                                            }}
+                                        />
+                                    </div>
+                                )}
+
+                                {/* SCANNER HUB TAB (Lead-Lag + Double Break) */}
+                                {sidebarTab === 'CORR' && (
+                                    <div className="flex flex-col h-full min-h-0 animate-fade-in">
+                                        <ScannerHubPanel />
                                     </div>
                                 )}
                             </div>
@@ -1767,11 +2238,13 @@ const App: React.FC = () => {
                                 {getQuickSearchResults().length === 0 ? (
                                     <div className="p-8 text-center text-tvTextMuted text-xs">Nenhum ativo encontrado</div>
                                 ) : (
-                                    getQuickSearchResults().map(item => (
+                                    getQuickSearchResults().map(item => {
+                                        const isOpenTrade = openTrades.some(t => t.symbol === item.symbol && t.status === 'OPEN');
+                                        return (
                                         <div
                                             key={item.symbol}
                                             onClick={() => handleOpenSymbol(item.symbol)}
-                                            className="flex items-center justify-between px-4 py-3 hover:bg-[#2a2e39] cursor-pointer border-b border-[#2a2e39] last:border-0 group"
+                                            className={`flex items-center justify-between px-4 py-3 hover:bg-[#2a2e39] cursor-pointer border-b border-[#2a2e39] last:border-0 group ${isOpenTrade ? 'bg-[#C6FF00]/10 border-l-2 border-l-[#C6FF00]' : ''}`}
                                         >
                                             <div className="flex items-center gap-3">
                                                 <div className="w-8 h-8 rounded-full bg-[#131722] flex items-center justify-center border border-tvBorder text-[10px] font-bold text-tvTextMuted group-hover:border-[#C6FF00] group-hover:text-[#C6FF00] transition-colors">
@@ -1789,7 +2262,7 @@ const App: React.FC = () => {
                                                 </div>
                                             </div>
                                         </div>
-                                    ))
+                                    );})
                                 )}
                             </div>
                         </div>

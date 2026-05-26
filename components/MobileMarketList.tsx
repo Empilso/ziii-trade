@@ -11,12 +11,14 @@ interface MobileMarketListProps {
     markets: MarketItem[];
     onSelect: (symbol: string) => void;
     activeSymbol: string;
+    openTradeSymbols?: string[];
 }
 
 const MobileMarketList: React.FC<MobileMarketListProps> = ({
     markets,
     onSelect,
-    activeSymbol
+    activeSymbol,
+    openTradeSymbols = []
 }) => {
     const [search, setSearch] = useState('');
     const [sortBy, setSortBy] = useState<'symbol' | 'price' | 'change' | 'volume'>('volume');
@@ -104,13 +106,14 @@ const MobileMarketList: React.FC<MobileMarketListProps> = ({
                     const price = parseFloat(item.lastPrice);
                     const change = parseFloat(item.priceChangePercent);
                     const isPositive = change >= 0;
+                    const isOpenTrade = openTradeSymbols.includes(item.symbol);
 
                     return (
                         <div
                             key={item.symbol}
                             onClick={() => onSelect(item.symbol)}
                             className={`flex items-center justify-between p-3 border-b border-tvBorder active:bg-[#2a2e39] transition-colors ${activeSymbol === item.symbol ? 'bg-[#2a2e39]' : ''
-                                }`}
+                                } ${isOpenTrade ? 'bg-[#C6FF00]/10 border-l-2 border-l-[#C6FF00]' : ''}`}
                         >
                             <div className="flex flex-col">
                                 <span className="text-sm font-bold text-[#EAECEF]">
