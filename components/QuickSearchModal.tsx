@@ -51,11 +51,11 @@ const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
             onClick={onClose}
         >
             <div
-                className="bg-[#1e222d] border border-tvBorder rounded-xl w-full max-w-lg shadow-2xl overflow-hidden animate-fade-in"
+                className="bg-bg-surface border border-border rounded-xl w-full max-w-lg shadow-2xl overflow-hidden animate-fade-in"
                 onClick={(e) => e.stopPropagation()}
             >
-                <div className="flex items-center border-b border-tvBorder px-4 py-3 gap-2">
-                    <svg className="w-5 h-5 text-tvTextMuted" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <div className="flex items-center border-b border-border px-4 py-3 gap-2">
+                    <svg className="w-5 h-5 text-text-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                     </svg>
                     <input
@@ -67,7 +67,7 @@ const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
                         placeholder="Buscar símbolo..."
                         className="flex-1 bg-transparent text-white text-sm outline-none font-mono"
                     />
-                    <span className="text-[10px] text-tvTextMuted bg-[#131722] px-1.5 py-0.5 rounded">ESC</span>
+                    <span className="text-[12px] text-text-muted bg-bg-panel px-1.5 py-0.5 rounded">ESC</span>
                 </div>
                 <div className="max-h-72 overflow-y-auto">
                     {results.length > 0 ? (
@@ -75,22 +75,22 @@ const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
                             <div
                                 key={item.symbol}
                                 onClick={() => onSelectSymbol(item.symbol)}
-                                className={`flex items-center justify-between px-4 py-2.5 cursor-pointer hover:bg-[#2a2e39] ${idx === 0 ? 'bg-[#2a2e39]' : ''}`}
+                                className={`flex items-center justify-between px-4 py-2.5 cursor-pointer hover:bg-bg-active ${idx === 0 ? 'bg-bg-active' : ''}`}
                             >
                                 <div className="flex items-center gap-2">
                                     <span className="font-bold text-sm text-white font-mono">{item.symbol.replace('USDT', '')}</span>
-                                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#131722] text-tvTextMuted">{item.type}</span>
+                                    <span className="text-[12px] px-1.5 py-0.5 rounded bg-bg-panel text-text-muted">{item.type}</span>
                                 </div>
                                 <div className="flex items-center gap-3">
                                     <span className="text-xs font-mono text-white">${parseFloat(item.lastPrice).toFixed(2)}</span>
-                                    <span className={`text-xs font-mono ${parseFloat(item.priceChangePercent) >= 0 ? 'text-tvGreen' : 'text-tvRed'}`}>
+                                    <span className={`text-xs font-mono ${parseFloat(item.priceChangePercent) >= 0 ? 'text-green' : 'text-red'}`}>
                                         {parseFloat(item.priceChangePercent) >= 0 ? '+' : ''}{parseFloat(item.priceChangePercent).toFixed(2)}%
                                     </span>
                                 </div>
                             </div>
                         ))
                     ) : (
-                        <div className="text-center py-8 text-tvTextMuted text-sm">
+                        <div className="text-center py-8 text-text-muted text-sm">
                             {searchTerm ? 'Nenhum resultado encontrado' : 'Digite para buscar...'}
                         </div>
                     )}

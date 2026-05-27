@@ -1,8 +1,11 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import type { DoubleBreakPattern } from '../config/doubleBreakConfig'
 import { useDoubleBreakScanner } from '../hooks/useDoubleBreakScanner'
 import DoubleBreakConfigPanel from './DoubleBreakConfigPanel'
 import DoubleBreakChart from './DoubleBreakChart'
+import ScannerMarketFilter, { DEFAULT_SCANNER_MARKET } from './ScannerMarketFilter'
+import type { ScannerMarket } from '../services/exchangeTypes'
+import { fetchScannerSymbols } from '../services/exchangeManager'
 
 // ── Confidence badge ──────────────────────────────────────────────────────────
 
@@ -24,7 +27,7 @@ function ConfidenceBadge({ confidence, colorHigh, colorMedium, colorLow }: {
 
     return (
         <span
-            className={`text-[7px] font-black uppercase px-1.5 py-0.5 rounded-full ${bg}`}
+            className={`text-[11px] font-black uppercase px-1.5 py-0.5 rounded-full ${bg}`}
             style={{ color }}
         >
             {confidence === 'HIGH' ? 'ALTA' : confidence === 'MEDIUM' ? 'MED' : 'BAIXA'}
@@ -57,10 +60,10 @@ const PatternCard: React.FC<PatternCardProps> = ({
     const detectedDate = new Date(p.detectedAt)
 
     return (
-        <div className="rounded-xl bg-[#1e222d] border border-[#2a2e39] hover:border-[#3a3f4e] transition-all animate-fade-in overflow-hidden">
+        <div className="rounded-lg bg-bg-surface border border-border-strong hover:border-[#3a3f4e] transition-all animate-fade-in overflow-hidden">
             {/* Header */}
-            <div className="flex items-center gap-2 px-3 py-2 border-b border-[#2a2e39]/50">
-                <span className="text-[9px] font-black" style={{ color: dirColor }}>
+            <div className="flex items-center gap-2 px-3 py-2 border-b border-border-strong/50">
+                <span className="text-[11px] font-black" style={{ color: dirColor }}>
                     {dirIcon}
                 </span>
                 <ConfidenceBadge
@@ -69,20 +72,20 @@ const PatternCard: React.FC<PatternCardProps> = ({
                     colorMedium={colorMedium}
                     colorLow={colorLow}
                 />
-                <span className="text-[11px] font-black text-white">{sym}</span>
-                <span className="text-[8px] font-black uppercase" style={{ color: dirColor }}>
+                <span className="text-[11px] font-black text-text-bright">{sym}</span>
+                <span className="text-[11px] font-black uppercase" style={{ color: dirColor }}>
                     {dirLabel}
                 </span>
-                <span className="text-[7px] text-[#555e6e] bg-[#0d1117] px-1.5 py-0.5 rounded-full">{p.interval}</span>
+                <span className="text-[11px] text-text-dim bg-bg px-1.5 py-0.5 rounded-full">{p.interval}</span>
                 <div className="flex-1" />
-                <span className="text-[8px] font-black text-[#a0a4b0]">
-                    score: <span className="text-[#C6FF00]">{p.score.toFixed(0)}</span>
+                <span className="text-[11px] font-black text-[#a0a4b0]">
+                    score: <span className="text-accent">{p.score.toFixed(0)}</span>
                 </span>
                 <button
                     type="button"
                     title={p.isPinned ? 'Desafixar' : 'Fixar'}
                     onClick={() => onPin(p.id)}
-                    className={`p-1 rounded transition-all hover:bg-[#2a2e39] ${p.isPinned ? 'text-[#C6FF00]' : 'text-[#555e6e] hover:text-white'}`}
+                    className={`p-1 rounded transition-all hover:bg-bg-active ${p.isPinned ? 'text-accent' : 'text-text-dim hover:text-text-bright'}`}
                 >
                     <svg width="9" height="9" viewBox="0 0 24 24" fill={p.isPinned ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2.5">
                         <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
@@ -92,7 +95,7 @@ const PatternCard: React.FC<PatternCardProps> = ({
                     type="button"
                     title="Descartar"
                     onClick={() => onDismiss(p.id)}
-                    className="p-1 rounded text-[#555e6e] hover:text-[#F23645] hover:bg-[#F23645]/10 transition-all"
+                    className="p-1 rounded text-text-dim hover:text-red hover:bg-[#F23645]/10 transition-all"
                 >
                     <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                         <line x1="18" y1="6" x2="6" y2="18" />
@@ -104,46 +107,46 @@ const PatternCard: React.FC<PatternCardProps> = ({
             {/* Body */}
             <div className="px-3 py-2 space-y-1.5">
                 {/* Range */}
-                <div className="flex items-center gap-1 text-[9px]">
-                    <span className="text-[#555e6e] w-14 shrink-0">Range:</span>
-                    <span className="text-white font-black">
+                <div className="flex items-center gap-1 text-[11px]">
+                    <span className="text-text-dim w-14 shrink-0">Range:</span>
+                    <span className="text-text-bright font-black">
                         {p.rangeLow.toFixed(4)} – {p.rangeHigh.toFixed(4)}
                     </span>
-                    <span className="text-[#787b86]">
+                    <span className="text-text-muted">
                         ({rangeSize.toFixed(4)})
                     </span>
-                    <span className="ml-auto text-[#555e6e]">{p.rangeCandles}c</span>
+                    <span className="ml-auto text-text-dim">{p.rangeCandles}c</span>
                 </div>
 
                 {/* Breaks */}
-                <div className="flex items-center gap-1 text-[9px]">
-                    <span className="text-[#555e6e] w-14 shrink-0">Break 1→2:</span>
+                <div className="flex items-center gap-1 text-[11px]">
+                    <span className="text-text-dim w-14 shrink-0">Break 1→2:</span>
                     <span className="font-black" style={{ color: dirColor }}>
                         {p.break1Price.toFixed(4)}
                     </span>
-                    <span className="text-[#555e6e]">→</span>
+                    <span className="text-text-dim">→</span>
                     <span className="font-black" style={{ color: dirColor }}>
                         {p.break2Price.toFixed(4)}
                     </span>
-                    <span className="ml-auto text-[#555e6e]">{p.candlesBetweenBreaks}c entre</span>
+                    <span className="ml-auto text-text-dim">{p.candlesBetweenBreaks}c entre</span>
                 </div>
 
                 {/* Correction + volume */}
-                <div className="flex items-center gap-2 text-[9px]">
-                    <span className="text-[#555e6e] w-14 shrink-0">Correção:</span>
-                    <span className="font-black text-[#F23645]">
+                <div className="flex items-center gap-2 text-[11px]">
+                    <span className="text-text-dim w-14 shrink-0">Correção:</span>
+                    <span className="font-black text-red">
                         {p.correctionPct < 0 ? '' : '-'}{Math.abs(p.correctionPct).toFixed(2)}%
                     </span>
-                    <span className="text-[#555e6e]">em</span>
-                    <span className="text-white font-black">{p.correctionCandles}c</span>
+                    <span className="text-text-dim">em</span>
+                    <span className="text-text-bright font-black">{p.correctionCandles}c</span>
                     <div className="flex-1" />
-                    <span className="text-[#555e6e]">Vol:</span>
+                    <span className="text-text-dim">Vol:</span>
                     <span className="font-black text-[#a0a4b0]">{p.volumeMultiplier.toFixed(1)}×</span>
                 </div>
 
                 {/* Detected at */}
                 <div className="flex items-center justify-between">
-                    <span className="text-[7px] text-[#555e6e]">
+                    <span className="text-[11px] text-text-dim">
                         {detectedDate.toLocaleDateString('pt-BR')} {detectedDate.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
                     </span>
 
@@ -151,7 +154,7 @@ const PatternCard: React.FC<PatternCardProps> = ({
                     <button
                         type="button"
                         onClick={() => onViewChart(p)}
-                        className="flex items-center gap-1 px-2 py-1 text-[8px] font-black uppercase rounded-lg border border-[#2a2e39] text-[#787b86] hover:text-[#C6FF00] hover:border-[#C6FF00]/40 transition-all"
+                        className="flex items-center gap-1 px-2 py-1 text-[11px] font-black uppercase rounded-lg border border-border-strong text-text-muted hover:text-accent hover:border-[#C6FF00]/40 transition-all"
                     >
                         <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                             <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
@@ -168,9 +171,9 @@ const PatternCard: React.FC<PatternCardProps> = ({
 
 function StatCard({ label, value, accent = false }: { label: string; value: string | number; accent?: boolean }) {
     return (
-        <div className="rounded-xl bg-[#1e222d] border border-[#2a2e39] px-3 py-3 flex flex-col gap-1">
-            <div className="text-[8px] font-black uppercase tracking-widest text-[#555e6e]">{label}</div>
-            <div className={`text-lg font-black ${accent ? 'text-[#C6FF00]' : 'text-white'}`}>{value}</div>
+        <div className="rounded-lg bg-bg-surface border border-border-strong px-3 py-3 flex flex-col gap-1">
+            <div className="text-[11px] font-black uppercase tracking-widest text-text-dim">{label}</div>
+            <div className={`text-lg font-black ${accent ? 'text-accent' : 'text-text-bright'}`}>{value}</div>
         </div>
     )
 }
@@ -181,10 +184,10 @@ function ProgressBar({ progress, label }: { progress: number; label: string }) {
     return (
         <div className="px-3 py-2">
             <div className="flex justify-between items-center mb-1">
-                <span className="text-[8px] text-[#787b86]">{label}</span>
-                <span className="text-[8px] font-black text-[#C6FF00]">{progress}%</span>
+                <span className="text-[11px] text-text-muted">{label}</span>
+                <span className="text-[11px] font-black text-accent">{progress}%</span>
             </div>
-            <div className="w-full h-1 bg-[#0d1117] rounded-full overflow-hidden">
+            <div className="w-full h-1 bg-bg rounded-full overflow-hidden">
                 <div
                     className="h-full bg-[#C6FF00] rounded-full transition-all duration-300"
                     style={{ width: `${progress}%` }}
@@ -204,13 +207,13 @@ function EmptyState({ onScan }: { onScan: () => void }) {
                 <path d="M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" />
                 <circle cx="12" cy="12" r="3" />
             </svg>
-            <p className="text-[9px] text-[#555e6e] text-center leading-relaxed">
+            <p className="text-[11px] text-text-dim text-center leading-relaxed">
                 Nenhum padrão detectado.<br />
                 Clique em{' '}
                 <button
                     type="button"
                     onClick={onScan}
-                    className="text-[#C6FF00] font-black hover:underline"
+                    className="text-accent font-black hover:underline"
                 >
                     ▶ SCAN
                 </button>{' '}
@@ -231,13 +234,25 @@ export default function DoubleBreakPanel() {
         config, updateConfig, resetConfig,
         patterns, freshPatterns, highPatterns, stats,
         phase, progress, progressLabel, lastScan, error,
-        startScan, stopScan, isScanning,
+        startScan, stopScan, setMarket, isScanning,
         dismissPattern, pinPattern,
         exportCSV,
     } = useDoubleBreakScanner()
 
     const [tab, setTab] = useState<TabId>('PATTERNS')
     const [selectedPattern, setSelectedPattern] = useState<DoubleBreakPattern | null>(null)
+    const [scanMarket, setScanMarket] = useState<ScannerMarket>(() => {
+        try { return JSON.parse(localStorage.getItem('ziii_doublebreak_market') ?? 'null') ?? DEFAULT_SCANNER_MARKET }
+        catch { return DEFAULT_SCANNER_MARKET }
+    })
+
+    useEffect(() => {
+        localStorage.setItem('ziii_doublebreak_market', JSON.stringify(scanMarket))
+        setMarket(scanMarket.marketType)
+        fetchScannerSymbols(scanMarket).then(syms => {
+            if (syms.length > 0) updateConfig({ symbols: syms })
+        })
+    }, [scanMarket])
 
     const TABS: { id: TabId; label: string; count?: number }[] = [
         { id: 'PATTERNS', label: `Padrões`, count: patterns.length || undefined },
@@ -253,7 +268,7 @@ export default function DoubleBreakPanel() {
         <div className="flex flex-col h-full min-h-0">
 
             {/* ── Header ── */}
-            <div className="shrink-0 bg-[#1e222d] border-b border-[#2a2e39] px-3 py-2.5 space-y-2">
+            <div className="shrink-0 bg-bg-surface border-b border-border-strong px-3 py-2.5 space-y-2">
 
                 {/* Row 1: title + actions */}
                 <div className="flex items-center justify-between">
@@ -263,30 +278,31 @@ export default function DoubleBreakPanel() {
                             <path d="M3 3h18v18H3z" />
                             <path d="M3 9h18M3 15h18M9 3v18M15 3v18" />
                         </svg>
-                        <span className="text-[11px] font-black text-white uppercase tracking-widest">Double Break</span>
+                        <span className="text-[11px] font-black text-text-bright uppercase tracking-widest">Double Break</span>
 
                         {/* Auto badge */}
                         {autoMinutes > 0 && (
-                            <span className="text-[7px] font-black px-1.5 py-0.5 rounded-full bg-[#FF9800]/10 text-[#FF9800] border border-[#FF9800]/20">
+                            <span className="text-[11px] font-black px-1.5 py-0.5 rounded-full bg-[#FF9800]/10 text-amber border border-[#FF9800]/20">
                                 AUTO {autoMinutes}m
                             </span>
                         )}
 
                         {patterns.length > 0 && (
-                            <span className="text-[7px] font-black px-1.5 py-0.5 rounded-full bg-[#C6FF00]/10 text-[#C6FF00]">
+                            <span className="text-[11px] font-black px-1.5 py-0.5 rounded-full bg-[#C6FF00]/10 text-accent">
                                 {patterns.length}
                             </span>
                         )}
                     </div>
 
                     <div className="flex items-center gap-1">
+                        <ScannerMarketFilter value={scanMarket} onChange={setScanMarket} disabled={isScanning} />
                         {/* Export CSV */}
                         {patterns.length > 0 && (
                             <button
                                 type="button"
                                 onClick={exportCSV}
                                 title="Exportar CSV"
-                                className="p-1.5 rounded-lg border border-[#2a2e39] text-[#787b86] hover:text-white hover:bg-[#2a2e39] transition-all"
+                                className="p-1.5 rounded-lg border border-border-strong text-text-muted hover:text-text-bright hover:bg-bg-active transition-all"
                             >
                                 <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                                     <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" />
@@ -301,7 +317,7 @@ export default function DoubleBreakPanel() {
                             type="button"
                             onClick={() => setTab('CONFIG')}
                             title="Configurações"
-                            className={`p-1.5 rounded-lg border transition-all ${tab === 'CONFIG' ? 'border-[#C6FF00]/40 text-[#C6FF00] bg-[#C6FF00]/10' : 'border-[#2a2e39] text-[#787b86] hover:text-white hover:bg-[#2a2e39]'}`}
+                            className={`p-1.5 rounded-lg border transition-all ${tab === 'CONFIG' ? 'border-[#C6FF00]/40 text-accent bg-[#C6FF00]/10' : 'border-border-strong text-text-muted hover:text-text-bright hover:bg-bg-active'}`}
                         >
                             <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                                 <circle cx="12" cy="12" r="3" />
@@ -313,10 +329,10 @@ export default function DoubleBreakPanel() {
                         <button
                             type="button"
                             onClick={isScanning ? stopScan : startScan}
-                            className={`px-3 py-1 text-[8px] font-black uppercase rounded-lg border transition-all ${
+                            className={`px-3 py-1 text-[11px] font-black uppercase rounded-lg border transition-all ${
                                 isScanning
-                                    ? 'bg-[#F23645]/10 border-[#F23645]/40 text-[#F23645] hover:bg-[#F23645]/20'
-                                    : 'bg-[#C6FF00]/10 border-[#C6FF00]/40 text-[#C6FF00] hover:bg-[#C6FF00]/20'
+                                    ? 'bg-[#F23645]/10 border-[#F23645]/40 text-red hover:bg-red-soft'
+                                    : 'bg-[#C6FF00]/10 border-[#C6FF00]/40 text-accent hover:bg-accent-soft'
                             }`}
                         >
                             {isScanning ? '■ STOP' : '▶ SCAN'}
@@ -328,26 +344,26 @@ export default function DoubleBreakPanel() {
                 {(patterns.length > 0 || lastScan) && (
                     <div className="flex items-center gap-3 flex-wrap">
                         <div className="flex items-center gap-1">
-                            <span className="text-[7px] font-black text-[#C6FF00]">HIGH</span>
-                            <span className="text-[7px] font-black text-white">{stats.highConfidence}</span>
+                            <span className="text-[11px] font-black text-accent">HIGH</span>
+                            <span className="text-[11px] font-black text-text-bright">{stats.highConfidence}</span>
                         </div>
                         <div className="flex items-center gap-1">
-                            <span className="text-[7px] font-black text-[#FF9800]">MED</span>
-                            <span className="text-[7px] font-black text-white">{stats.mediumConfidence}</span>
+                            <span className="text-[11px] font-black text-amber">MED</span>
+                            <span className="text-[11px] font-black text-text-bright">{stats.mediumConfidence}</span>
                         </div>
                         {stats.mostActiveSymbol !== '—' && (
                             <div className="flex items-center gap-1">
-                                <span className="text-[7px] text-[#555e6e]">Ativo:</span>
-                                <span className="text-[7px] font-black text-white">{stats.mostActiveSymbol.replace('USDT', '')}</span>
+                                <span className="text-[11px] text-text-dim">Ativo:</span>
+                                <span className="text-[11px] font-black text-text-bright">{stats.mostActiveSymbol.replace('USDT', '')}</span>
                             </div>
                         )}
                         {stats.avgCorrectionPct > 0 && (
                             <div className="flex items-center gap-1">
-                                <span className="text-[7px] text-[#555e6e]">Corr avg:</span>
-                                <span className="text-[7px] font-black text-[#F23645]">-{stats.avgCorrectionPct.toFixed(1)}%</span>
+                                <span className="text-[11px] text-text-dim">Corr avg:</span>
+                                <span className="text-[11px] font-black text-red">-{stats.avgCorrectionPct.toFixed(1)}%</span>
                             </div>
                         )}
-                        <div className="text-[7px] text-[#555e6e] ml-auto">
+                        <div className="text-[11px] text-text-dim ml-auto">
                             {config.symbols.length} sym · {config.candleLimit}c
                             {lastScan && ` · ${lastScan.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`}
                         </div>
@@ -361,14 +377,14 @@ export default function DoubleBreakPanel() {
 
                 {/* Error */}
                 {error && phase === 'ERROR' && (
-                    <div className="text-[9px] text-[#F23645] bg-[#F23645]/10 rounded-lg px-2 py-1.5">
+                    <div className="text-[11px] text-red bg-[#F23645]/10 rounded-lg px-2 py-1.5">
                         {error}
                     </div>
                 )}
 
                 {/* Fresh patterns notification */}
                 {!isScanning && freshPatterns.length > 0 && phase === 'DONE' && (
-                    <div className="flex items-center gap-1.5 text-[8px] text-[#C6FF00] bg-[#C6FF00]/5 rounded-lg px-2 py-1">
+                    <div className="flex items-center gap-1.5 text-[11px] text-accent bg-[#C6FF00]/5 rounded-lg px-2 py-1">
                         <span className="w-1.5 h-1.5 rounded-full bg-[#C6FF00] animate-pulse shrink-0" />
                         {freshPatterns.length} padrão(s) detectado(s) neste scan
                     </div>
@@ -376,21 +392,21 @@ export default function DoubleBreakPanel() {
             </div>
 
             {/* ── Tabs ── */}
-            <div className="flex border-b border-[#2a2e39] shrink-0 bg-[#0d1117]">
+            <div className="flex border-b border-border-strong shrink-0 bg-bg">
                 {TABS.map(t => (
                     <button
                         key={t.id}
                         type="button"
                         onClick={() => setTab(t.id)}
-                        className={`flex-1 py-1.5 text-[7px] font-black uppercase transition-all relative ${
+                        className={`flex-1 py-1.5 text-[11px] font-black uppercase transition-all relative ${
                             tab === t.id
-                                ? 'border-b-2 border-[#C6FF00] text-[#C6FF00] bg-[#C6FF00]/5'
-                                : 'border-b-2 border-transparent text-[#555e6e] hover:text-white hover:bg-white/5'
+                                ? 'border-b-2 border-[#C6FF00] text-accent bg-[#C6FF00]/5'
+                                : 'border-b-2 border-transparent text-text-dim hover:text-text-bright hover:bg-white/5'
                         }`}
                     >
                         {t.label}
                         {t.count !== undefined && t.count > 0 && (
-                            <span className="ml-1 text-[6px] bg-[#C6FF00]/20 text-[#C6FF00] px-1 rounded-full">
+                            <span className="ml-1 text-[11px] bg-accent-soft text-accent px-1 rounded-full">
                                 {t.count}
                             </span>
                         )}
@@ -413,7 +429,7 @@ export default function DoubleBreakPanel() {
                         {isScanning && patterns.length === 0 && (
                             <div className="flex flex-col items-center justify-center h-40 gap-2">
                                 <div className="w-6 h-6 border-2 border-[#C6FF00]/30 border-t-[#C6FF00] rounded-full animate-spin" />
-                                <span className="text-[9px] text-[#787b86]">Detectando padrões...</span>
+                                <span className="text-[11px] text-text-muted">Detectando padrões...</span>
                             </div>
                         )}
 
@@ -422,7 +438,7 @@ export default function DoubleBreakPanel() {
                             <div>
                                 <div className="flex items-center gap-1.5 mb-1.5">
                                     <span className="w-1.5 h-1.5 rounded-full bg-[#C6FF00]" />
-                                    <span className="text-[8px] font-black uppercase tracking-widest text-[#C6FF00]">
+                                    <span className="text-[11px] font-black uppercase tracking-widest text-accent">
                                         Alta Confiança ({highPatterns.length})
                                     </span>
                                 </div>
@@ -449,7 +465,7 @@ export default function DoubleBreakPanel() {
                                 {highPatterns.length > 0 && (
                                     <div className="flex items-center gap-1.5 mb-1.5 mt-2">
                                         <span className="w-1.5 h-1.5 rounded-full bg-[#FF9800]" />
-                                        <span className="text-[8px] font-black uppercase tracking-widest text-[#787b86]">
+                                        <span className="text-[11px] font-black uppercase tracking-widest text-text-muted">
                                             Outros ({patterns.filter(p => p.confidence !== 'HIGH').length})
                                         </span>
                                     </div>
@@ -514,20 +530,20 @@ export default function DoubleBreakPanel() {
 
                                 {/* Pattern type breakdown */}
                                 {patterns.length > 0 && (
-                                    <div className="rounded-xl bg-[#1e222d] border border-[#2a2e39] px-3 py-3">
-                                        <div className="text-[8px] font-black uppercase tracking-widest text-[#555e6e] mb-2">
+                                    <div className="rounded-lg bg-bg-surface border border-border-strong px-3 py-3">
+                                        <div className="text-[11px] font-black uppercase tracking-widest text-text-dim mb-2">
                                             Por tipo
                                         </div>
                                         <div className="flex gap-4">
                                             <div className="flex items-center gap-1.5">
                                                 <span className="w-2 h-2 rounded-full bg-[#F23645]" />
-                                                <span className="text-[9px] text-white font-black">
+                                                <span className="text-[11px] text-text-bright font-black">
                                                     Bull Trap: {patterns.filter(p => p.patternType === 'BULL_TRAP').length}
                                                 </span>
                                             </div>
                                             <div className="flex items-center gap-1.5">
                                                 <span className="w-2 h-2 rounded-full bg-[#26a69a]" />
-                                                <span className="text-[9px] text-white font-black">
+                                                <span className="text-[11px] text-text-bright font-black">
                                                     Bear Trap: {patterns.filter(p => p.patternType === 'BEAR_TRAP').length}
                                                 </span>
                                             </div>
@@ -537,11 +553,11 @@ export default function DoubleBreakPanel() {
 
                                 {/* Last scan info */}
                                 {lastScan && (
-                                    <div className="rounded-xl bg-[#1e222d] border border-[#2a2e39] px-3 py-3">
-                                        <div className="text-[8px] font-black uppercase tracking-widest text-[#555e6e] mb-1">
+                                    <div className="rounded-lg bg-bg-surface border border-border-strong px-3 py-3">
+                                        <div className="text-[11px] font-black uppercase tracking-widest text-text-dim mb-1">
                                             Último scan
                                         </div>
-                                        <div className="text-[10px] text-white font-black">
+                                        <div className="text-[12px] text-text-bright font-black">
                                             {lastScan.toLocaleString('pt-BR')}
                                         </div>
                                     </div>

@@ -26,21 +26,21 @@ const DrawingToolbar: React.FC<DrawingToolbarProps> = ({
     onToggleTradePanel
 }) => {
     return (
-        <aside className="w-12 bg-[#1e222d] border-r border-tvBorder flex flex-col items-center py-2 gap-4 shrink-0 z-20">
+        <aside className="w-12 bg-bg-surface border-r border-border flex flex-col items-center py-2 gap-4 shrink-0 z-20">
             {Object.keys(Icons).map(tool => (
                 <button
                     key={tool}
                     onClick={() => onToolChange(tool)}
-                    className={`p-2 rounded transition-colors ${activeTool === tool ? 'text-[#C6FF00] bg-[#2a2e39]' : 'text-tvTextMuted hover:text-white hover:bg-[#2a2e39]'}`}
+                    className={`p-2 rounded transition-colors ${activeTool === tool ? 'text-accent bg-bg-active' : 'text-text-muted hover:text-text-bright hover:bg-bg-active'}`}
                     title={tool}
                 >
                     {Icons[tool]()}
                 </button>
             ))}
-            <div className="h-px w-6 bg-tvBorder my-2"></div>
+            <div className="h-px w-6 bg-border my-2"></div>
             <button
                 onClick={onToggleTradePanel}
-                className={`p-2 rounded transition-colors ${isTradePanelOpen ? 'text-[#00E5FF]' : 'text-tvTextMuted hover:text-white'}`}
+                className={`p-2 rounded transition-colors ${isTradePanelOpen ? 'text-cyan' : 'text-text-muted hover:text-text-bright'}`}
                 title="Toggle Trade Panel"
             >
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></svg>

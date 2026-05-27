@@ -46,6 +46,7 @@ export function useDoubleBreakScanner() {
     const abortRef = useRef(false)
     const autoScanTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
     const phaseRef = useRef<DBScanPhase>('IDLE')
+    const marketRef = useRef<'SPOT' | 'PERP'>('SPOT')
 
     // ── Phase setter (keeps ref in sync) ─────────────────────────────────────
     const updatePhase = useCallback((p: DBScanPhase) => {
@@ -77,7 +78,8 @@ export function useDoubleBreakScanner() {
     }, [updatePhase])
 
     // ── Start scan ────────────────────────────────────────────────────────────
-    const startScan = useCallback(async () => {
+    const startScan = useCallback(async (market?: 'SPOT' | 'PERP') => {
+        const mkt = market ?? marketRef.current;
         if (abortRef.current === false && activeWorkerRef.current !== null) return
         abortRef.current = false
         setError(null)
@@ -95,6 +97,7 @@ export function useDoubleBreakScanner() {
                 cfg.interval,
                 cfg.candleLimit,
                 {
+                    market: mkt,
                     onProgress: (done, total, sym) => {
                         if (abortRef.current) return
                         setProgress(Math.round((done / total) * 45))
@@ -360,6 +363,8 @@ export function useDoubleBreakScanner() {
         }
     }, [patterns, config.symbols.length])
 
+    const setMarket = useCallback((m: 'SPOT' | 'PERP') => { marketRef.current = m; }, []);
+
     return {
         config,
         updateConfig,
@@ -375,6 +380,7 @@ export function useDoubleBreakScanner() {
         error,
         startScan,
         stopScan,
+        setMarket,
         isScanning: phase === 'FETCHING' || phase === 'ANALYZING',
         dismissPattern,
         pinPattern,

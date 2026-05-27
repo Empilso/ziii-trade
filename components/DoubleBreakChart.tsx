@@ -180,31 +180,31 @@ export default function DoubleBreakChart({ pattern, config, onClose, onOpenInCha
     return (
         <div className="fixed inset-0 z-[300] flex items-center justify-center">
             <div className="fixed inset-0 bg-black/80 backdrop-blur-sm" onClick={onClose} />
-            <div className="relative z-10 bg-[#131722] border border-[#2a2e39] rounded-2xl shadow-2xl w-full max-w-3xl mx-4 overflow-hidden flex flex-col" style={{ maxHeight: '90vh' }}>
+            <div className="relative z-10 bg-bg-panel border border-border-strong rounded-2xl shadow-2xl w-full max-w-3xl mx-4 overflow-hidden flex flex-col" style={{ maxHeight: '90vh' }}>
 
                 {/* Header */}
-                <div className="flex items-center justify-between px-5 py-3 border-b border-[#2a2e39] bg-[#1e222d] shrink-0">
+                <div className="flex items-center justify-between px-5 py-3 border-b border-border-strong bg-bg-surface shrink-0">
                     <div className="flex items-center gap-2">
                         <span className="text-xs font-black text-white">{symA}/USDT</span>
-                        <span className="text-[8px] font-black px-2 py-0.5 rounded-full"
+                        <span className="text-[11px] font-black px-2 py-0.5 rounded-full"
                             style={{ backgroundColor: confColor + '20', color: confColor }}>
                             {pattern.confidence}
                         </span>
-                        <span className="text-[8px] font-black px-2 py-0.5 rounded-full"
+                        <span className="text-[11px] font-black px-2 py-0.5 rounded-full"
                             style={{ backgroundColor: isBull ? '#F2364520' : '#00E5FF20', color: isBull ? '#F23645' : '#00E5FF' }}>
                             {DB_PATTERN_LABEL[pattern.patternType]}
                         </span>
-                        <span className="text-[8px] text-[#787b86]">{pattern.interval}</span>
-                        <span className="text-[8px] font-black text-[#C6FF00]">score {pattern.score.toFixed(0)}</span>
+                        <span className="text-[11px] text-text-muted">{pattern.interval}</span>
+                        <span className="text-[11px] font-black text-accent">score {pattern.score.toFixed(0)}</span>
                     </div>
                     <div className="flex items-center gap-2">
                         {onOpenInChart && (
                             <button onClick={() => onOpenInChart(pattern.symbol, pattern.interval)}
-                                className="px-3 py-1 text-[8px] font-black uppercase rounded-lg border border-[#2a2e39] text-[#787b86] hover:text-white hover:bg-[#2a2e39] transition-all">
+                                className="px-3 py-1 text-[11px] font-black uppercase rounded-lg border border-border-strong text-text-muted hover:text-white hover:bg-bg-active transition-all">
                                 Abrir no Gráfico
                             </button>
                         )}
-                        <button onClick={onClose} className="p-1.5 rounded-lg text-[#787b86] hover:text-white hover:bg-[#2a2e39] transition-all">
+                        <button onClick={onClose} className="p-1.5 rounded-lg text-text-muted hover:text-white hover:bg-bg-active transition-all">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                         </button>
                     </div>
@@ -213,15 +213,15 @@ export default function DoubleBreakChart({ pattern, config, onClose, onOpenInCha
                 {/* Chart */}
                 <div className="relative shrink-0">
                     {loading && (
-                        <div className="absolute inset-0 flex items-center justify-center bg-[#131722] z-10 rounded" style={{ height: 340 }}>
+                        <div className="absolute inset-0 flex items-center justify-center bg-bg-panel z-10 rounded" style={{ height: 340 }}>
                             <div className="flex flex-col items-center gap-2">
                                 <div className="w-6 h-6 border-2 border-[#C6FF00] border-t-transparent rounded-full animate-spin" />
-                                <span className="text-[9px] text-[#787b86]">Carregando candles...</span>
+                                <span className="text-[11px] text-text-muted">Carregando candles...</span>
                             </div>
                         </div>
                     )}
                     {error && (
-                        <div className="flex items-center justify-center text-[#F23645] text-xs" style={{ height: 340 }}>
+                        <div className="flex items-center justify-center text-red text-xs" style={{ height: 340 }}>
                             {error}
                         </div>
                     )}
@@ -232,40 +232,40 @@ export default function DoubleBreakChart({ pattern, config, onClose, onOpenInCha
                 <div className="p-4 grid grid-cols-2 gap-3 overflow-y-auto custom-scrollbar">
                     {/* Left column */}
                     <div className="space-y-2">
-                        <div className="bg-[#1e222d] rounded-xl p-3">
-                            <div className="text-[7px] text-[#787b86] font-black uppercase tracking-widest mb-1.5">Range</div>
-                            <div className="text-[10px] text-white font-bold">
+                        <div className="bg-bg-surface rounded-xl p-3">
+                            <div className="text-[11px] text-text-muted font-black uppercase tracking-widest mb-1.5">Range</div>
+                            <div className="text-[12px] text-white font-bold">
                                 {pattern.rangeLow.toFixed(4)} – {pattern.rangeHigh.toFixed(4)}
                             </div>
-                            <div className="text-[8px] text-[#555e6e]">{pattern.rangeCandles} candles</div>
+                            <div className="text-[11px] text-text-dim">{pattern.rangeCandles} candles</div>
                         </div>
-                        <div className="bg-[#1e222d] rounded-xl p-3">
-                            <div className="text-[7px] text-[#787b86] font-black uppercase tracking-widest mb-1.5">Rompimentos</div>
-                            <div className="text-[9px] space-y-0.5">
-                                <div><span className="text-[#787b86]">B1:</span> <span className="text-white font-bold">{pattern.break1Price.toFixed(4)}</span> <span className="text-[#555e6e]">vol {pattern.break1Volume.toFixed(0)}</span></div>
-                                <div><span className="text-[#787b86]">B2:</span> <span className="text-white font-bold">{pattern.break2Price.toFixed(4)}</span> <span className="text-[#555e6e]">vol {pattern.break2Volume.toFixed(0)}</span></div>
-                                <div className="text-[#555e6e]">{pattern.candlesBetweenBreaks}c entre breaks</div>
+                        <div className="bg-bg-surface rounded-xl p-3">
+                            <div className="text-[11px] text-text-muted font-black uppercase tracking-widest mb-1.5">Rompimentos</div>
+                            <div className="text-[11px] space-y-0.5">
+                                <div><span className="text-text-muted">B1:</span> <span className="text-white font-bold">{pattern.break1Price.toFixed(4)}</span> <span className="text-text-dim">vol {pattern.break1Volume.toFixed(0)}</span></div>
+                                <div><span className="text-text-muted">B2:</span> <span className="text-white font-bold">{pattern.break2Price.toFixed(4)}</span> <span className="text-text-dim">vol {pattern.break2Volume.toFixed(0)}</span></div>
+                                <div className="text-text-dim">{pattern.candlesBetweenBreaks}c entre breaks</div>
                             </div>
                         </div>
                     </div>
                     {/* Right column */}
                     <div className="space-y-2">
-                        <div className="bg-[#1e222d] rounded-xl p-3">
-                            <div className="text-[7px] text-[#787b86] font-black uppercase tracking-widest mb-1.5">Correção</div>
-                            <div className="text-[10px] font-black" style={{ color: confColor }}>
+                        <div className="bg-bg-surface rounded-xl p-3">
+                            <div className="text-[11px] text-text-muted font-black uppercase tracking-widest mb-1.5">Correção</div>
+                            <div className="text-[12px] font-black" style={{ color: confColor }}>
                                 {isBull ? '▼' : '▲'} {pattern.correctionPct.toFixed(2)}%
                             </div>
-                            <div className="text-[8px] text-[#555e6e]">{pattern.correctionCandles} candles · vol {pattern.volumeMultiplier.toFixed(1)}x</div>
+                            <div className="text-[11px] text-text-dim">{pattern.correctionCandles} candles · vol {pattern.volumeMultiplier.toFixed(1)}x</div>
                         </div>
-                        <div className="bg-[#1e222d] rounded-xl p-3">
-                            <div className="text-[7px] text-[#787b86] font-black uppercase tracking-widest mb-1.5">Qualidade</div>
+                        <div className="bg-bg-surface rounded-xl p-3">
+                            <div className="text-[11px] text-text-muted font-black uppercase tracking-widest mb-1.5">Qualidade</div>
                             <div className="flex items-center gap-2">
-                                <div className="flex-1 h-2 bg-[#0d1117] rounded-full overflow-hidden">
+                                <div className="flex-1 h-2 bg-bg rounded-full overflow-hidden">
                                     <div className="h-full rounded-full" style={{ width: `${pattern.score}%`, backgroundColor: confColor }} />
                                 </div>
-                                <span className="text-[10px] font-black" style={{ color: confColor }}>{pattern.score.toFixed(0)}</span>
+                                <span className="text-[12px] font-black" style={{ color: confColor }}>{pattern.score.toFixed(0)}</span>
                             </div>
-                            <div className="text-[8px] text-[#555e6e] mt-1">
+                            <div className="text-[11px] text-text-dim mt-1">
                                 slope {pattern.slopeAngle.toFixed(4)} · {pattern.higherHighs.length} {isBull ? 'topos' : 'fundos'}
                             </div>
                         </div>
@@ -273,7 +273,7 @@ export default function DoubleBreakChart({ pattern, config, onClose, onOpenInCha
                 </div>
 
                 {/* Legend */}
-                <div className="px-4 pb-3 shrink-0 flex flex-wrap gap-3 text-[7px] text-[#555e6e] border-t border-[#2a2e39] pt-2">
+                <div className="px-4 pb-3 shrink-0 flex flex-wrap gap-3 text-[11px] text-text-dim border-t border-border-strong pt-2">
                     <span className="flex items-center gap-1"><span className="w-3 h-0.5 border-t border-dashed inline-block" style={{ borderColor: config.colorRange.replace(/[\d.]+\)$/, '0.8)') }} />Range</span>
                     <span className="flex items-center gap-1"><span className="w-3 h-0.5 border-t border-dotted inline-block" style={{ borderColor: config.colorTrendLine }} />Slope</span>
                     <span className="flex items-center gap-1"><span className="font-black" style={{ color: config.colorBreakMarker }}>▲</span>Break 1/2</span>

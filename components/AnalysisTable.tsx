@@ -217,34 +217,34 @@ const AnalysisTable: React.FC<AnalysisTableProps> = ({ symbol, interval }) => {
     };
 
     return (
-        <div className="flex flex-col h-full bg-[#131722] animate-fade-in text-[#d1d4dc] font-mono text-[10px] overflow-hidden">
+        <div className="flex flex-col h-full bg-bg-panel animate-fade-in text-text font-mono text-[12px] overflow-hidden">
             {/* CONTROLS */}
-            <div className="flex flex-wrap items-center gap-2 p-2 border-b border-[#2a2e39] bg-[#1e222d]">
+            <div className="flex flex-wrap items-center gap-2 p-2 border-b border-border-strong bg-bg-surface">
                 <div className="flex flex-col">
-                    <label className="text-[9px] text-[#787b86]">Fundo Ref (Low)</label>
+                    <label className="text-[11px] text-text-muted">Fundo Ref (Low)</label>
                     <input
                         type="number"
                         value={refLow}
                         onChange={(e) => setRefLow(e.target.value)}
-                        className="bg-[#131722] border border-[#2a2e39] rounded px-1 w-20 text-[#C6FF00] focus:border-[#C6FF00] outline-none"
+                        className="bg-bg-panel border border-border-strong rounded px-1 w-20 text-accent focus:border-[#C6FF00] outline-none"
                     />
                 </div>
                 <div className="flex flex-col">
-                    <label className="text-[9px] text-[#787b86]">Topo Ref (High)</label>
+                    <label className="text-[11px] text-text-muted">Topo Ref (High)</label>
                     <input
                         type="number"
                         value={refHigh}
                         onChange={(e) => setRefHigh(e.target.value)}
-                        className="bg-[#131722] border border-[#2a2e39] rounded px-1 w-20 text-[#F23645] focus:border-[#F23645] outline-none"
+                        className="bg-bg-panel border border-border-strong rounded px-1 w-20 text-red focus:border-[#F23645] outline-none"
                     />
                 </div>
                 <div className="flex flex-col justify-end h-8">
-                    <span className="text-[9px] text-gray-500">Intervalo: {interval}</span>
+                    <span className="text-[11px] text-gray-500">Intervalo: {interval}</span>
                 </div>
             </div>
 
             {/* TABLE HEADER */}
-            <div className="grid grid-cols-[60px_50px_40px_1fr] bg-[#1e222d] border-b border-[#2a2e39] font-bold text-[#787b86] text-center divide-x divide-[#2a2e39]">
+            <div className="grid grid-cols-[60px_50px_40px_1fr] bg-bg-surface border-b border-border-strong font-bold text-text-muted text-center divide-x divide-[#2a2e39]">
                 <div className="p-1">DATA</div>
                 <div className="p-1">CLOSE</div>
                 <div className="p-1">VOL</div>
@@ -257,18 +257,18 @@ const AnalysisTable: React.FC<AnalysisTableProps> = ({ symbol, interval }) => {
                     <div className="p-4 text-center text-gray-500">Calculando planilha...</div>
                 ) : (
                     rows.map((row, idx) => (
-                        <div key={idx} className="grid grid-cols-[60px_50px_40px_1fr] border-b border-[#1e222d] hover:bg-[#2a2e39] transition-colors divide-x divide-[#1e222d] items-center text-center">
+                        <div key={idx} className="grid grid-cols-[60px_50px_40px_1fr] border-b border-border hover:bg-bg-active transition-colors divide-x divide-[#1e222d] items-center text-center">
                             {/* DATE */}
-                            <div className="p-1 text-[9px] text-gray-400">{row.date}</div>
+                            <div className="p-1 text-[11px] text-text-muted">{row.date}</div>
 
                             {/* CLOSE */}
-                            <div className={`p-1 font-bold ${row.close > row.open ? 'text-[#089981]' : 'text-[#F23645]'}`}>
+                            <div className={`p-1 font-bold ${row.close > row.open ? 'text-green' : 'text-red'}`}>
                                 {formatNum(row.close)}
                             </div>
 
                             {/* VOLUME BADGE */}
                             <div className="p-1 flex justify-center">
-                                <span className={`px-1 rounded ${row.volAboveAvg ? 'bg-[#00E5FF20] text-[#00E5FF] border border-[#00E5FF50]' : 'text-gray-600'}`}>
+                                <span className={`px-1 rounded ${row.volAboveAvg ? 'bg-[#00E5FF20] text-cyan border border-[#00E5FF50]' : 'text-gray-600'}`}>
                                     {row.consecutiveVol > 0 ? `${row.consecutiveVol}d` : '-'}
                                 </span>
                             </div>
@@ -277,7 +277,7 @@ const AnalysisTable: React.FC<AnalysisTableProps> = ({ symbol, interval }) => {
                             <div className="p-1 text-left pl-2 flex flex-wrap gap-1 items-center">
                                 {/* FIBO */}
                                 {row.retracement !== null && (
-                                    <span className={`px-1 rounded text-[9px] ${row.inFiboZone ? 'bg-[#C6FF0020] text-[#C6FF00] border border-[#C6FF0050] font-bold' : 'text-gray-500'}`}>
+                                    <span className={`px-1 rounded text-[11px] ${row.inFiboZone ? 'bg-[#C6FF0020] text-accent border border-[#C6FF0050] font-bold' : 'text-gray-500'}`}>
                                         Fibo {(row.retracement * 100).toFixed(0)}%
                                     </span>
                                 )}
@@ -294,7 +294,7 @@ const AnalysisTable: React.FC<AnalysisTableProps> = ({ symbol, interval }) => {
 
                                 {/* ALERT MESSAGE */}
                                 {row.alert && (
-                                    <span className="w-full mt-0.5 text-[#C6FF00] font-black animate-pulse bg-[#C6FF0010] p-0.5 rounded border-l-2 border-[#C6FF00]">
+                                    <span className="w-full mt-0.5 text-accent font-black animate-pulse bg-[#C6FF0010] p-0.5 rounded border-l-2 border-[#C6FF00]">
                                         {row.alert}
                                     </span>
                                 )}

@@ -126,26 +126,26 @@ export default function LeadLagPairModal({ pair, intervalMinutes, onClose }: Pro
     return (
         <div className="fixed inset-0 z-[200] flex items-center justify-center">
             <div className="fixed inset-0 bg-black/70 backdrop-blur-sm" onClick={onClose} />
-            <div className="relative z-10 bg-[#131722] border border-[#2a2e39] rounded-2xl shadow-2xl w-full max-w-2xl mx-4 overflow-hidden">
+            <div className="relative z-10 bg-bg-panel border border-border-strong rounded-lg shadow-2xl w-full max-w-2xl mx-4 overflow-hidden">
                 {/* Header */}
-                <div className="flex items-center justify-between px-5 py-3 border-b border-[#2a2e39] bg-[#1e222d]">
+                <div className="flex items-center justify-between px-5 py-3 border-b border-border-strong bg-bg-surface">
                     <div>
                         <div className="flex items-center gap-2">
-                            <span className="text-white font-black text-sm">{symB}</span>
-                            <span className="text-[#787b86] text-xs">vs</span>
-                            <span className="text-[#787b86] font-bold text-xs">{symA}</span>
-                            <span className="text-[7px] font-black px-1.5 py-0.5 rounded-full"
+                            <span className="text-text-bright font-black text-sm">{symB}</span>
+                            <span className="text-text-muted text-xs">vs</span>
+                            <span className="text-text-muted font-bold text-xs">{symA}</span>
+                            <span className="text-[11px] font-black px-1.5 py-0.5 rounded-full"
                                 style={{ backgroundColor: CONFIDENCE_COLOR[pair.confidence] + '20', color: CONFIDENCE_COLOR[pair.confidence] }}>
                                 {pair.confidence}
                             </span>
-                            <span className="text-[7px] font-black px-1.5 py-0.5 rounded-full"
+                            <span className="text-[11px] font-black px-1.5 py-0.5 rounded-full"
                                 style={{ backgroundColor: REGIME_COLOR[pair.regime] + '20', color: REGIME_COLOR[pair.regime] }}>
                                 {pair.regime}
                             </span>
                         </div>
-                        <p className="text-[10px] text-[#C6FF00] mt-0.5">{dirText}</p>
+                        <p className="text-[12px] text-accent mt-0.5">{dirText}</p>
                     </div>
-                    <button onClick={onClose} className="text-[#787b86] hover:text-white p-1.5 rounded-lg hover:bg-[#2a2e39] transition-all">
+                    <button onClick={onClose} className="text-text-muted hover:text-text-bright p-1.5 rounded-lg hover:bg-bg-active transition-all">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                     </button>
                 </div>
@@ -159,29 +159,29 @@ export default function LeadLagPairModal({ pair, intervalMinutes, onClose }: Pro
                             { label: 'Beta', value: pair.beta.toFixed(2), sub: pair.beta > 1 ? 'mais volátil' : pair.beta < 1 ? 'menos volátil' : 'neutro' },
                             { label: 'Direção', value: pair.lagDirection === 'B_LEADS' ? `${symB} lidera` : pair.lagDirection === 'A_LEADS' ? `${symA} lidera` : 'Simultâneo', sub: '', color: '#00E5FF' },
                         ].map((s, i) => (
-                            <div key={i} className="bg-[#1e222d] rounded-xl p-3 text-center">
-                                <div className="text-[8px] text-[#787b86] font-black uppercase tracking-widest mb-1">{s.label}</div>
+                            <div key={i} className="bg-bg-surface rounded-lg p-3 text-center">
+                                <div className="text-[11px] text-text-muted font-black uppercase tracking-widest mb-1">{s.label}</div>
                                 <div className="text-sm font-black" style={{ color: s.color ?? '#fff' }}>{s.value}</div>
-                                {s.sub && <div className="text-[8px] text-[#555e6e] mt-0.5">{s.sub}</div>}
+                                {s.sub && <div className="text-[11px] text-text-dim mt-0.5">{s.sub}</div>}
                             </div>
                         ))}
                     </div>
 
                     {/* Normalized chart */}
-                    <div className="bg-[#1e222d] rounded-xl p-3">
-                        <div className="text-[8px] text-[#787b86] font-black uppercase tracking-widest mb-2">Performance Relativa Normalizada</div>
+                    <div className="bg-bg-surface rounded-lg p-3">
+                        <div className="text-[11px] text-text-muted font-black uppercase tracking-widest mb-2">Performance Relativa Normalizada</div>
                         {loadingChart ? (
-                            <div className="h-[140px] flex items-center justify-center text-[#555e6e] text-xs">Carregando...</div>
+                            <div className="h-[140px] flex items-center justify-center text-text-dim text-xs">Carregando...</div>
                         ) : (
                             <NormalizedChart closesA={closesA} closesB={closesB} labelA={symA} labelB={symB} lag={lagOffset} />
                         )}
                     </div>
 
                     {/* Lag slider */}
-                    <div className="bg-[#1e222d] rounded-xl p-3">
+                    <div className="bg-bg-surface rounded-lg p-3">
                         <div className="flex items-center justify-between mb-2">
-                            <span className="text-[8px] text-[#787b86] font-black uppercase tracking-widest">Ajuste Manual de Lag</span>
-                            <span className="text-[10px] font-black text-[#C6FF00]">
+                            <span className="text-[11px] text-text-muted font-black uppercase tracking-widest">Ajuste Manual de Lag</span>
+                            <span className="text-[12px] font-black text-accent">
                                 lag {lagOffset > 0 ? '+' : ''}{lagOffset}c = {lagHours}h  ·  corr {(customCorr * 100).toFixed(0)}%
                             </span>
                         </div>
@@ -192,7 +192,7 @@ export default function LeadLagPairModal({ pair, intervalMinutes, onClose }: Pro
                             onChange={e => setLagOffset(parseInt(e.target.value))}
                             className="w-full accent-[#C6FF00] h-1"
                         />
-                        <div className="flex justify-between text-[7px] text-[#555e6e] mt-1">
+                        <div className="flex justify-between text-[11px] text-text-dim mt-1">
                             <span>{symB} lidera ←</span>
                             <span>Simultâneo</span>
                             <span>→ {symA} lidera</span>
@@ -200,17 +200,17 @@ export default function LeadLagPairModal({ pair, intervalMinutes, onClose }: Pro
                     </div>
 
                     {/* Rolling correlation chart */}
-                    <div className="bg-[#1e222d] rounded-xl p-3">
+                    <div className="bg-bg-surface rounded-lg p-3">
                         <div className="flex items-center justify-between mb-2">
-                            <span className="text-[8px] text-[#787b86] font-black uppercase tracking-widest">Correlação Rolante (estabilidade)</span>
-                            <span className="text-[8px] font-black" style={{ color: REGIME_COLOR[pair.regime] }}>{pair.regime}</span>
+                            <span className="text-[11px] text-text-muted font-black uppercase tracking-widest">Correlação Rolante (estabilidade)</span>
+                            <span className="text-[11px] font-black" style={{ color: REGIME_COLOR[pair.regime] }}>{pair.regime}</span>
                         </div>
                         <RollingCorrChart data={pair.rollingCorr} />
                     </div>
 
                     {/* Lag sweep mini chart */}
-                    <div className="bg-[#1e222d] rounded-xl p-3">
-                        <div className="text-[8px] text-[#787b86] font-black uppercase tracking-widest mb-2">Varredura de Lag (Pearson por defasagem)</div>
+                    <div className="bg-bg-surface rounded-lg p-3">
+                        <div className="text-[11px] text-text-muted font-black uppercase tracking-widest mb-2">Varredura de Lag (Pearson por defasagem)</div>
                         <svg width="100%" height="48" viewBox={`0 ${-1} ${pair.lagResults.length} 2`} preserveAspectRatio="none" className="w-full">
                             <line x1="0" y1="0" x2={pair.lagResults.length} y2="0" stroke="#2a2e39" strokeWidth="0.05" />
                             {pair.lagResults.map((r, i) => (
@@ -220,7 +220,7 @@ export default function LeadLagPairModal({ pair, intervalMinutes, onClose }: Pro
                                 />
                             ))}
                         </svg>
-                        <div className="flex justify-between text-[7px] text-[#555e6e] mt-1">
+                        <div className="flex justify-between text-[11px] text-text-dim mt-1">
                             <span>← B lidera</span>
                             <span>lag = 0</span>
                             <span>A lidera →</span>

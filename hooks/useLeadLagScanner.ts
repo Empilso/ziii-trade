@@ -32,6 +32,7 @@ export function useLeadLagScanner() {
 
     const workerRef = useRef<Worker | null>(null);
     const abortRef  = useRef(false);
+    const marketRef = useRef<'SPOT' | 'PERP'>('SPOT');
 
     // ── Config helpers ────────────────────────────────────────────────────────
     const updateConfig = useCallback((partial: Partial<ScannerConfig>) => {
@@ -57,7 +58,8 @@ export function useLeadLagScanner() {
     }, []);
 
     // ── Start scan ────────────────────────────────────────────────────────────
-    const startScan = useCallback(async () => {
+    const startScan = useCallback(async (market?: 'SPOT' | 'PERP') => {
+        const mkt = market ?? marketRef.current;
         abortRef.current = false;
         setPairs([]);
         setError(null);
@@ -86,6 +88,7 @@ export function useLeadLagScanner() {
                 cfg.candleLimit,
                 {
                     useCache: cfg.useCache,
+                    market: mkt,
                     onProgress: (done, total, sym) => {
                         if (abortRef.current) return;
                         setProgress(Math.round((done / total) * 45));
@@ -296,11 +299,13 @@ export function useLeadLagScanner() {
         URL.revokeObjectURL(url);
     }, [pairs]);
 
+    const setMarket = useCallback((m: 'SPOT' | 'PERP') => { marketRef.current = m; }, []);
+
     return {
         config, updateConfig, resetConfig,
         pairs, leaders, followers, simultaneous, insights,
         phase, progress, progressLabel, lastScan, error,
-        startScan, stopScan,
+        startScan, stopScan, setMarket,
         isScanning: phase === 'FETCHING' || phase === 'ANALYZING',
         exportCSV,
     };

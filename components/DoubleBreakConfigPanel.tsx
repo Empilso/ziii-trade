@@ -28,8 +28,8 @@ function Slider({
     return (
         <div>
             <div className="flex items-center justify-between mb-1">
-                <span className="text-[10px] text-[#a0a4b0]">{label}</span>
-                <span className="text-[10px] font-black text-[#C6FF00]">
+                <span className="text-[12px] text-[#a0a4b0]">{label}</span>
+                <span className="text-[12px] font-black text-accent">
                     {format ? format(value) : value}
                 </span>
             </div>
@@ -51,11 +51,11 @@ function Toggle({
 }) {
     return (
         <label className="flex items-center justify-between cursor-pointer select-none">
-            <span className="text-[10px] text-[#a0a4b0] font-medium">{label}</span>
+            <span className="text-[12px] text-[#a0a4b0] font-medium">{label}</span>
             <button
                 type="button"
                 onClick={() => onChange(!value)}
-                className={`relative w-9 h-5 rounded-full transition-all duration-200 ${value ? 'bg-[#C6FF00]' : 'bg-[#2a2e39]'}`}
+                className={`relative w-9 h-5 rounded-full transition-all duration-200 ${value ? 'bg-[#C6FF00]' : 'bg-bg-active'}`}
             >
                 <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-all duration-200 ${value ? 'left-4' : 'left-0.5'}`} />
             </button>
@@ -74,13 +74,13 @@ function Section({
     children: React.ReactNode
 }) {
     return (
-        <div className="border border-[#2a2e39] rounded-xl overflow-hidden">
+        <div className="border border-border-strong rounded-lg overflow-hidden">
             <button
                 type="button"
                 onClick={onToggle}
-                className="w-full flex items-center justify-between px-3 py-2.5 bg-[#1e222d] hover:bg-[#252932] transition-all"
+                className="w-full flex items-center justify-between px-3 py-2.5 bg-bg-surface hover:bg-[#252932] transition-all"
             >
-                <span className="text-[9px] font-black uppercase tracking-widest text-[#C6FF00]">{title}</span>
+                <span className="text-[11px] font-black uppercase tracking-widest text-accent">{title}</span>
                 <svg
                     width="10" height="10" viewBox="0 0 24 24" fill="none"
                     stroke="#787b86" strokeWidth="2.5"
@@ -90,7 +90,7 @@ function Section({
                 </svg>
             </button>
             {open && (
-                <div className="px-3 py-3 space-y-3 bg-[#131722]">
+                <div className="px-3 py-3 space-y-3 bg-bg-panel">
                     {children}
                 </div>
             )}
@@ -111,7 +111,7 @@ function RadioGroup<T extends string>({
     return (
         <div>
             {label && (
-                <div className="text-[9px] font-black uppercase tracking-widest text-[#787b86] mb-1.5">{label}</div>
+                <div className="text-[11px] font-black uppercase tracking-widest text-text-muted mb-1.5">{label}</div>
             )}
             <div className="flex gap-1">
                 {options.map(opt => (
@@ -119,10 +119,10 @@ function RadioGroup<T extends string>({
                         key={opt.value}
                         type="button"
                         onClick={() => onChange(opt.value)}
-                        className={`flex-1 py-1.5 text-[9px] font-black uppercase rounded-lg border transition-all ${
+                        className={`flex-1 py-1.5 text-[11px] font-black uppercase rounded-lg border transition-all ${
                             value === opt.value
-                                ? 'bg-[#C6FF00]/10 border-[#C6FF00]/40 text-[#C6FF00]'
-                                : 'border-[#2a2e39] text-[#555e6e] hover:text-white'
+                                ? 'bg-[#C6FF00]/10 border-[#C6FF00]/40 text-accent'
+                                : 'border-border-strong text-text-dim hover:text-text-bright'
                         }`}
                     >
                         {opt.label}
@@ -144,10 +144,10 @@ function ColorField({
 }) {
     return (
         <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] text-[#a0a4b0] flex-1">{label}</span>
+            <span className="text-[12px] text-[#a0a4b0] flex-1">{label}</span>
             <div className="flex items-center gap-1.5">
                 <div
-                    className="w-5 h-5 rounded border border-[#2a2e39] cursor-pointer shrink-0"
+                    className="w-5 h-5 rounded border border-border-strong cursor-pointer shrink-0"
                     style={{ backgroundColor: value }}
                 />
                 <input
@@ -155,7 +155,7 @@ function ColorField({
                     value={value}
                     maxLength={7}
                     onChange={e => onChange(e.target.value)}
-                    className="w-20 bg-[#0d1117] border border-[#2a2e39] rounded px-2 py-0.5 text-[9px] font-black text-white uppercase focus:outline-none focus:border-[#C6FF00]/50"
+                    className="w-20 bg-bg border border-border-strong rounded px-2 py-0.5 text-[11px] font-black text-text-bright uppercase focus:outline-none focus:border-[#C6FF00]/50"
                 />
                 <input
                     type="color"
@@ -305,8 +305,8 @@ export default function DoubleBreakConfigPanel({ config, onUpdate, onReset }: Pr
                 />
                 <div>
                     <div className="flex items-center justify-between mb-1">
-                        <span className="text-[10px] text-[#a0a4b0]">Slope mínimo</span>
-                        <span className="text-[10px] font-black text-[#C6FF00]">
+                        <span className="text-[12px] text-[#a0a4b0]">Slope mínimo</span>
+                        <span className="text-[12px] font-black text-accent">
                             {config.minSlope.toExponential(2)}
                         </span>
                     </div>
@@ -316,7 +316,7 @@ export default function DoubleBreakConfigPanel({ config, onUpdate, onReset }: Pr
                         step={0.0001}
                         min={0}
                         onChange={e => onUpdate({ minSlope: parseFloat(e.target.value) || 0 })}
-                        className="w-full bg-[#0d1117] border border-[#2a2e39] rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-[#C6FF00]/50"
+                        className="w-full bg-bg border border-border-strong rounded-lg px-3 py-1.5 text-xs text-text-bright focus:outline-none focus:border-[#C6FF00]/50"
                     />
                 </div>
             </Section>
@@ -430,15 +430,15 @@ export default function DoubleBreakConfigPanel({ config, onUpdate, onReset }: Pr
                 />
                 <div>
                     <div className="flex items-center justify-between mb-1">
-                        <span className="text-[10px] text-[#a0a4b0]">Cooldown (min)</span>
-                        <span className="text-[10px] font-black text-[#C6FF00]">{config.cooldownMinutes}min</span>
+                        <span className="text-[12px] text-[#a0a4b0]">Cooldown (min)</span>
+                        <span className="text-[12px] font-black text-accent">{config.cooldownMinutes}min</span>
                     </div>
                     <input
                         type="number"
                         value={config.cooldownMinutes}
                         min={0} max={1440}
                         onChange={e => onUpdate({ cooldownMinutes: parseInt(e.target.value) || 0 })}
-                        className="w-full bg-[#0d1117] border border-[#2a2e39] rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-[#C6FF00]/50"
+                        className="w-full bg-bg border border-border-strong rounded-lg px-3 py-1.5 text-xs text-text-bright focus:outline-none focus:border-[#C6FF00]/50"
                     />
                 </div>
             </Section>
@@ -447,14 +447,14 @@ export default function DoubleBreakConfigPanel({ config, onUpdate, onReset }: Pr
             <Section title="Scan" open={isOpen('scan')} onToggle={() => toggle('scan')}>
                 {/* Quick sets */}
                 <div>
-                    <div className="text-[9px] font-black uppercase tracking-widest text-[#787b86] mb-1.5">Sets rápidos</div>
+                    <div className="text-[11px] font-black uppercase tracking-widest text-text-muted mb-1.5">Sets rápidos</div>
                     <div className="flex flex-wrap gap-1">
                         {Object.entries(DB_QUICK_SETS).map(([name, syms]) => (
                             <button
                                 key={name}
                                 type="button"
                                 onClick={() => onUpdate({ symbols: syms })}
-                                className="px-2.5 py-1 text-[8px] font-black uppercase rounded-lg bg-[#1e222d] border border-[#2a2e39] text-[#787b86] hover:text-white hover:border-[#C6FF00]/30 transition-all"
+                                className="px-2.5 py-1 text-[11px] font-black uppercase rounded-lg bg-bg-surface border border-border-strong text-text-muted hover:text-text-bright hover:border-[#C6FF00]/30 transition-all"
                             >
                                 {name}
                             </button>
@@ -464,19 +464,19 @@ export default function DoubleBreakConfigPanel({ config, onUpdate, onReset }: Pr
 
                 {/* Add symbol */}
                 <div>
-                    <div className="text-[9px] font-black uppercase tracking-widest text-[#787b86] mb-1.5">Adicionar símbolo</div>
+                    <div className="text-[11px] font-black uppercase tracking-widest text-text-muted mb-1.5">Adicionar símbolo</div>
                     <div className="flex gap-2">
                         <input
                             value={newSymbol}
                             onChange={e => setNewSymbol(e.target.value)}
                             onKeyDown={e => e.key === 'Enter' && addSymbol()}
                             placeholder="SOLUSDT ou SOL"
-                            className="flex-1 bg-[#0d1117] border border-[#2a2e39] rounded-lg px-3 py-1.5 text-xs text-white uppercase placeholder:text-[#555e6e] focus:outline-none focus:border-[#C6FF00]/50"
+                            className="flex-1 bg-bg border border-border-strong rounded-lg px-3 py-1.5 text-xs text-text-bright uppercase placeholder:text-text-dim focus:outline-none focus:border-[#C6FF00]/50"
                         />
                         <button
                             type="button"
                             onClick={addSymbol}
-                            className="px-3 py-1.5 bg-[#C6FF00] text-black text-[9px] font-black uppercase rounded-lg hover:bg-[#d4ff33] transition-all"
+                            className="px-3 py-1.5 bg-[#C6FF00] text-black text-[11px] font-black uppercase rounded-lg hover:bg-[#d4ff33] transition-all"
                         >
                             + ADD
                         </button>
@@ -486,13 +486,13 @@ export default function DoubleBreakConfigPanel({ config, onUpdate, onReset }: Pr
                 {/* Symbol chips */}
                 <div>
                     <div className="flex items-center justify-between mb-1.5">
-                        <div className="text-[9px] font-black uppercase tracking-widest text-[#787b86]">
+                        <div className="text-[11px] font-black uppercase tracking-widest text-text-muted">
                             Símbolos ({config.symbols.length})
                         </div>
                         <button
                             type="button"
                             onClick={() => onUpdate({ symbols: [] })}
-                            className="text-[8px] text-[#F23645] hover:text-[#FF6B6B]"
+                            className="text-[11px] text-red hover:text-[#FF6B6B]"
                         >
                             Limpar
                         </button>
@@ -501,13 +501,13 @@ export default function DoubleBreakConfigPanel({ config, onUpdate, onReset }: Pr
                         {config.symbols.map(sym => (
                             <span
                                 key={sym}
-                                className="flex items-center gap-1 px-2 py-0.5 bg-[#1e222d] border border-[#2a2e39] rounded-full text-[8px] font-bold text-white"
+                                className="flex items-center gap-1 px-2 py-0.5 bg-bg-surface border border-border-strong rounded-full text-[11px] font-bold text-text-bright"
                             >
                                 {sym.replace('USDT', '')}
                                 <button
                                     type="button"
                                     onClick={() => removeSymbol(sym)}
-                                    className="text-[#555e6e] hover:text-[#F23645] ml-0.5 leading-none"
+                                    className="text-text-dim hover:text-red ml-0.5 leading-none"
                                 >
                                     ×
                                 </button>
@@ -518,17 +518,17 @@ export default function DoubleBreakConfigPanel({ config, onUpdate, onReset }: Pr
 
                 {/* Interval */}
                 <div>
-                    <div className="text-[9px] font-black uppercase tracking-widest text-[#787b86] mb-1.5">Timeframe</div>
+                    <div className="text-[11px] font-black uppercase tracking-widest text-text-muted mb-1.5">Timeframe</div>
                     <div className="flex gap-1">
                         {(['5m', '15m', '1h', '4h', '1d'] as const).map(iv => (
                             <button
                                 key={iv}
                                 type="button"
                                 onClick={() => onUpdate({ interval: iv })}
-                                className={`flex-1 py-1.5 text-[8px] font-black uppercase rounded-lg border transition-all ${
+                                className={`flex-1 py-1.5 text-[11px] font-black uppercase rounded-lg border transition-all ${
                                     config.interval === iv
-                                        ? 'bg-[#C6FF00]/10 border-[#C6FF00]/40 text-[#C6FF00]'
-                                        : 'border-[#2a2e39] text-[#555e6e] hover:text-white'
+                                        ? 'bg-[#C6FF00]/10 border-[#C6FF00]/40 text-accent'
+                                        : 'border-border-strong text-text-dim hover:text-text-bright'
                                 }`}
                             >
                                 {iv}
@@ -598,21 +598,21 @@ export default function DoubleBreakConfigPanel({ config, onUpdate, onReset }: Pr
                 <button
                     type="button"
                     onClick={onReset}
-                    className="px-3 py-1.5 text-[9px] font-black uppercase rounded-lg border border-[#2a2e39] text-[#787b86] hover:text-white hover:bg-[#2a2e39] transition-all"
+                    className="px-3 py-1.5 text-[11px] font-black uppercase rounded-lg border border-border-strong text-text-muted hover:text-text-bright hover:bg-bg-active transition-all"
                 >
                     Resetar
                 </button>
                 <button
                     type="button"
                     onClick={handleExportJSON}
-                    className="px-3 py-1.5 text-[9px] font-black uppercase rounded-lg border border-[#2a2e39] text-[#787b86] hover:text-white hover:bg-[#2a2e39] transition-all"
+                    className="px-3 py-1.5 text-[11px] font-black uppercase rounded-lg border border-border-strong text-text-muted hover:text-text-bright hover:bg-bg-active transition-all"
                 >
                     Exportar JSON
                 </button>
                 <button
                     type="button"
                     onClick={() => importRef.current?.click()}
-                    className="px-3 py-1.5 text-[9px] font-black uppercase rounded-lg border border-[#2a2e39] text-[#787b86] hover:text-white hover:bg-[#2a2e39] transition-all"
+                    className="px-3 py-1.5 text-[11px] font-black uppercase rounded-lg border border-border-strong text-text-muted hover:text-text-bright hover:bg-bg-active transition-all"
                 >
                     Importar JSON
                 </button>

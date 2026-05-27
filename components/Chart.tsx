@@ -71,17 +71,17 @@ const TRADE_LINE_COLORS = {
 const DEFAULT_PANE_HEIGHT = 120;
 
 const COLORS = {
-    BG: '#131722',
-    GRID: 'rgba(42, 46, 57, 0.5)',
-    TEXT: '#d1d4dc',
+    BG: '#0a0b0d',
+    GRID: 'rgba(31, 36, 44, 0.6)',
+    TEXT: '#e8ecf2',
     UP: '#C6FF00',
-    DOWN: '#9C27B0',
-    CYAN: '#00E5FF',
-    PURPLE: '#D500F9',
-    GREEN: '#C6FF00',
+    DOWN: '#a47bff',
+    CYAN: '#4dd7e0',
+    PURPLE: '#a47bff',
+    GREEN: '#00c08a',
     WHITE: '#FFFFFF',
-    ORANGE: '#FF9800',
-    PINK: '#FF4081'
+    ORANGE: '#ffa84a',
+    PINK: '#ff4d6d'
 };
 
 const Chart: React.FC<ChartProps> = ({
@@ -872,18 +872,18 @@ const Chart: React.FC<ChartProps> = ({
         const visibleIds = ['Didi', 'ADX', 'STOCH', 'TRIX', 'RSI', 'OBV'].filter(id => visibleIndicators.has(id));
         const isLastVisible = visibleIds[visibleIds.length - 1] === id;
         return (
-            <div className={`flex flex-col shrink-0 bg-[#1e222d] border border-[#2a2e39] rounded-lg overflow-hidden shadow-md transition-all duration-300 ${isMaximized ? 'h-full' : ''} ${isLastVisible ? 'mb-10' : ''}`}
+            <div className={`flex flex-col shrink-0 bg-bg-surface border border-border-strong rounded-lg overflow-hidden shadow-md transition-all duration-300 ${isMaximized ? 'h-full' : ''} ${isLastVisible ? 'mb-10' : ''}`}
                 style={isMaximized ? {} : { height: paneHeights[id] || DEFAULT_PANE_HEIGHT }}>
                 {!isMaximized && (
-                    <div className="h-3 w-full bg-[#131722] hover:bg-[#C6FF00] cursor-row-resize flex items-center justify-center transition-colors opacity-80 hover:opacity-100 shrink-0"
+                    <div className="h-3 w-full bg-bg-panel hover:bg-[#C6FF00] cursor-row-resize flex items-center justify-center transition-colors opacity-80 hover:opacity-100 shrink-0"
                         onMouseDown={(e) => handleMouseDown(e, id)}>
-                        <div className="w-10 h-0.5 bg-[#2a2e39] rounded-full transition-colors" />
+                        <div className="w-10 h-0.5 bg-bg-active rounded-full transition-colors" />
                     </div>
                 )}
-                <div className="flex items-center px-2 py-0.5 bg-[#1e222d] h-5 border-b border-[#2a2e39] justify-between group">
-                    <span className="text-[9px] font-bold tracking-wider uppercase text-[#787b86]">{title}</span>
+                <div className="flex items-center px-2 py-0.5 bg-bg-surface h-5 border-b border-border-strong justify-between group">
+                    <span className="text-[11px] font-bold tracking-wider uppercase text-text-muted">{title}</span>
                     <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                        <button onClick={() => setMaximizedPane(isMaximized ? null : id)} className="text-[#787b86] hover:text-white transition-colors" title={isMaximized ? 'Restaurar' : 'Maximizar'}>
+                        <button onClick={() => setMaximizedPane(isMaximized ? null : id)} className="text-text-muted hover:text-white transition-colors" title={isMaximized ? 'Restaurar' : 'Maximizar'}>
                             {isMaximized ? <MinimizeIcon /> : <MaximizeIcon />}
                         </button>
                     </div>
@@ -892,7 +892,7 @@ const Chart: React.FC<ChartProps> = ({
                 {isLastVisible && !isMaximized && (
                     <div className="h-2 w-full bg-transparent hover:bg-[#C6FF0020] cursor-row-resize flex items-center justify-center transition-colors shrink-0"
                         onMouseDown={(e) => handleMouseDown(e, id)}>
-                        <div className="w-16 h-1 bg-[#2a2e39] rounded-full opacity-50" />
+                        <div className="w-16 h-1 bg-bg-active rounded-full opacity-50" />
                     </div>
                 )}
             </div>
@@ -903,19 +903,19 @@ const Chart: React.FC<ChartProps> = ({
     const isMainMaximized = maximizedPane === 'MAIN';
 
     const mainPanel = (
-        <div className={`relative flex flex-col bg-[#1e222d] border border-[#2a2e39] rounded-lg overflow-hidden shadow-lg transition-all duration-300 ${splitView ? 'flex-1 h-full min-w-0' : isMainMaximized ? 'h-full' : 'shrink-0'}`}
+        <div className={`relative flex flex-col bg-bg-surface border border-border-strong rounded-lg overflow-hidden shadow-lg transition-all duration-300 ${splitView ? 'flex-1 h-full min-w-0' : isMainMaximized ? 'h-full' : 'shrink-0'}`}
             style={(!splitView && !isMainMaximized) ? { height: mainChartHeight } : {}}>
             <div className="absolute top-2 left-2 z-20 flex gap-1 opacity-0 hover:opacity-100 transition-opacity">
                 <button onClick={() => setShowTradeMarkers(!showTradeMarkers)}
-                    className={`p-1.5 rounded border transition-all flex items-center gap-1.5 ${showTradeMarkers ? 'bg-[#C6FF00]/10 border-[#C6FF00]/40 text-[#C6FF00]' : 'bg-[#2a2e39]/50 border-transparent text-[#787b86]'}`}
+                    className={`p-1.5 rounded border transition-all flex items-center gap-1.5 ${showTradeMarkers ? 'bg-[#C6FF00]/10 border-[#C6FF00]/40 text-accent' : 'bg-bg-active/50 border-transparent text-text-muted'}`}
                     title={showTradeMarkers ? 'Ocultar Histórico de Trades' : 'Mostrar Histórico de Trades'}>
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z" /><circle cx="12" cy="10" r="3" /></svg>
-                    <span className="text-[9px] font-black uppercase tracking-tighter">{showTradeMarkers ? 'ON' : 'OFF'}</span>
+                    <span className="text-[11px] font-black uppercase tracking-tighter">{showTradeMarkers ? 'ON' : 'OFF'}</span>
                 </button>
             </div>
             {!splitView && (
                 <button onClick={() => setMaximizedPane(isMainMaximized ? null : 'MAIN')}
-                    className="absolute top-2 right-2 z-20 p-1.5 bg-[#2a2e39] bg-opacity-50 hover:bg-opacity-100 rounded text-[#787b86] hover:text-white transition-all opacity-0 hover:opacity-100"
+                    className="absolute top-2 right-2 z-20 p-1.5 bg-bg-active bg-opacity-50 hover:bg-opacity-100 rounded text-text-muted hover:text-white transition-all opacity-0 hover:opacity-100"
                     title={isMainMaximized ? 'Restaurar' : 'Maximizar'}>
                     {isMainMaximized ? <MinimizeIcon /> : <MaximizeIcon />}
                 </button>
@@ -923,10 +923,10 @@ const Chart: React.FC<ChartProps> = ({
             <div ref={mainChartContainerRef} className="flex-1 w-full h-full" />
 
             {/* Candle countdown — bottom-right near price scale */}
-            <div className="absolute bottom-2 right-[82px] z-20 flex items-center gap-1 bg-[#131722]/80 border border-[#2a2e39] rounded px-2 py-0.5 pointer-events-none backdrop-blur-sm">
+            <div className="absolute bottom-2 right-[82px] z-20 flex items-center gap-1 bg-bg-panel/80 border border-border-strong rounded px-2 py-0.5 pointer-events-none backdrop-blur-sm">
                 <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="#787b86" strokeWidth="2.5"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-                <span className="text-[9px] font-black text-[#C6FF00] font-mono tracking-tight">{candleCountdown}</span>
-                <span className="text-[7px] text-[#787b86]">{interval}</span>
+                <span className="text-[11px] font-black text-accent font-mono tracking-tight">{candleCountdown}</span>
+                <span className="text-[11px] text-text-muted">{interval}</span>
             </div>
 
             {/* HTML TradingView-style position overlays */}
@@ -957,7 +957,7 @@ const Chart: React.FC<ChartProps> = ({
                 const tpDistance = Math.abs(trade.entryPrice - trade.tp);
                 const rr = slDistance > 0 ? (tpDistance / slDistance).toFixed(2) : '1.00';
 
-                const pnlColor = leveragedPnl >= 0 ? 'text-[#C6FF00]' : 'text-[#f23645]';
+                const pnlColor = leveragedPnl >= 0 ? 'text-accent' : 'text-red';
                 const borderClass = isBuy ? 'border-l-[#089981]' : 'border-l-[#f2364d]';
 
                 return (
@@ -967,7 +967,7 @@ const Chart: React.FC<ChartProps> = ({
                             className="absolute left-0 right-0 bg-[#089981]/10 border-l-4 border-[#089981] transition-all duration-75 flex items-center justify-end pr-4"
                             style={{ top: `${tpTop}px`, height: `${tpHeight}px`, left: `${entryX}px` }}
                         >
-                            <span className="text-[10px] font-bold text-[#089981]/60 uppercase tracking-widest font-mono select-none">TARGET ZONE</span>
+                            <span className="text-[12px] font-bold text-green/60 uppercase tracking-widest font-mono select-none">TARGET ZONE</span>
                         </div>
 
                         {/* Stop/SL Shaded Zone */}
@@ -975,12 +975,12 @@ const Chart: React.FC<ChartProps> = ({
                             className="absolute left-0 right-0 bg-[#f2364d]/10 border-l-4 border-[#f2364d] transition-all duration-75 flex items-center justify-end pr-4"
                             style={{ top: `${slTop}px`, height: `${slHeight}px`, left: `${entryX}px` }}
                         >
-                            <span className="text-[10px] font-bold text-[#f2364d]/60 uppercase tracking-widest font-mono select-none">STOP ZONE</span>
+                            <span className="text-[12px] font-bold text-[#f2364d]/60 uppercase tracking-widest font-mono select-none">STOP ZONE</span>
                         </div>
 
                         {/* Floating Position Info Card */}
                         <div 
-                            className={`absolute bg-[#1e222d]/95 backdrop-blur-sm border border-[#2a2e39] rounded-lg p-2.5 shadow-2xl pointer-events-auto flex flex-col gap-1 min-w-[140px] transition-all duration-75 border-l-4 ${borderClass}`}
+                            className={`absolute bg-bg-surface/95 backdrop-blur-sm border border-border-strong rounded-lg p-2.5 shadow-2xl pointer-events-auto flex flex-col gap-1 min-w-[140px] transition-all duration-75 border-l-4 ${borderClass}`}
                             style={{ 
                                 top: `${entryY}px`, 
                                 left: `${entryX + 30}px`,
@@ -988,10 +988,10 @@ const Chart: React.FC<ChartProps> = ({
                             }}
                         >
                             <div className="flex justify-between items-center gap-4">
-                                <span className={`text-[10px] font-black uppercase tracking-wider ${isBuy ? 'text-[#089981]' : 'text-[#f2364d]'}`}>
+                                <span className={`text-[12px] font-black uppercase tracking-wider ${isBuy ? 'text-green' : 'text-[#f2364d]'}`}>
                                     {isBuy ? 'LONG' : 'SHORT'} {trade.leverage}x
                                 </span>
-                                <span className="text-[9px] text-[#787b86] font-mono font-bold">R:R {rr}</span>
+                                <span className="text-[11px] text-text-muted font-mono font-bold">R:R {rr}</span>
                             </div>
                             
                             <div className="flex items-baseline gap-1 mt-0.5">
@@ -1000,7 +1000,7 @@ const Chart: React.FC<ChartProps> = ({
                                 </span>
                             </div>
                             
-                            <div className="text-[9px] text-[#787b86] font-medium flex justify-between border-t border-[#2a2e39] pt-1 mt-0.5">
+                            <div className="text-[11px] text-text-muted font-medium flex justify-between border-t border-border-strong pt-1 mt-0.5">
                                 <span>ENTRADA:</span>
                                 <span className="font-mono text-white">{trade.entryPrice.toFixed(4)}</span>
                             </div>
@@ -1009,23 +1009,23 @@ const Chart: React.FC<ChartProps> = ({
                 );
             })}
             {rulerResult && (
-                <div className="absolute z-40 bg-[#1e222d] border border-[#C6FF00] rounded p-2 shadow-2xl pointer-events-none animate-fade-in flex flex-col gap-1 min-w-[120px]"
+                <div className="absolute z-40 bg-bg-surface border border-[#C6FF00] rounded p-2 shadow-2xl pointer-events-none animate-fade-in flex flex-col gap-1 min-w-[120px]"
                     style={{ left: Math.min(rulerResult.x + 15, (mainChartContainerRef.current?.clientWidth || 0) - 135), top: Math.min(rulerResult.y + 15, (mainChartContainerRef.current?.clientHeight || 0) - 100) }}>
-                    <div className="flex justify-between items-center border-b border-[#2a2e39] pb-1 mb-1">
-                        <span className="text-[10px] font-black text-[#C6FF00] uppercase tracking-wider">MEDIDOR %</span>
-                        <button className="text-tvTextMuted hover:text-white pointer-events-auto" onClick={() => setRulerResult(null)}>
+                    <div className="flex justify-between items-center border-b border-border-strong pb-1 mb-1">
+                        <span className="text-[12px] font-black text-accent uppercase tracking-wider">MEDIDOR %</span>
+                        <button className="text-text-muted hover:text-white pointer-events-auto" onClick={() => setRulerResult(null)}>
                             <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M18 6L6 18M6 6l12 12" /></svg>
                         </button>
                     </div>
                     <div className="flex flex-col">
-                        <span className={`text-sm font-black ${rulerResult.changePct >= 0 ? 'text-[#C6FF00]' : 'text-[#F23645]'}`}>
+                        <span className={`text-sm font-black ${rulerResult.changePct >= 0 ? 'text-accent' : 'text-red'}`}>
                             {rulerResult.changePct > 0 ? '+' : ''}{rulerResult.changePct.toFixed(2)}%
                         </span>
-                        <span className="text-[9px] text-tvTextMuted font-mono">{rulerResult.diff.toFixed(2)} pts</span>
+                        <span className="text-[11px] text-text-muted font-mono">{rulerResult.diff.toFixed(2)} pts</span>
                     </div>
-                    <div className="flex justify-between items-center mt-1 pt-1 border-t border-[#2a2e39]">
-                        <span className="text-[8px] text-tvTextMuted uppercase font-bold">Barras:</span>
-                        <span className="text-[9px] text-white font-mono">{rulerResult.bars}</span>
+                    <div className="flex justify-between items-center mt-1 pt-1 border-t border-border-strong">
+                        <span className="text-[11px] text-text-muted uppercase font-bold">Barras:</span>
+                        <span className="text-[11px] text-white font-mono">{rulerResult.bars}</span>
                     </div>
                 </div>
             )}
@@ -1049,17 +1049,17 @@ const Chart: React.FC<ChartProps> = ({
     );
 
     return (
-        <div className={`h-full bg-[#131722] p-1 relative ${splitView ? 'flex flex-row gap-1' : 'flex flex-col gap-2'}`} ref={containerRef}>
+        <div className={`h-full bg-bg-panel p-1 relative ${splitView ? 'flex flex-row gap-1' : 'flex flex-col gap-2'}`} ref={containerRef}>
             {isTransitioning && (
-                <div className="absolute inset-0 bg-[#131722] z-30 flex items-center justify-center pointer-events-none">
-                    <div className="w-5 h-5 border-2 border-[#2a2e39] border-t-tvBlue rounded-full animate-spin opacity-60" />
+                <div className="absolute inset-0 bg-bg-panel z-30 flex items-center justify-center pointer-events-none">
+                    <div className="w-5 h-5 border-2 border-border-strong border-t-tvBlue rounded-full animate-spin opacity-60" />
                 </div>
             )}
             {splitView ? (
                 <>
                     {mainPanel}
-                    <div className="w-1.5 bg-[#131722] hover:bg-[#C6FF00] cursor-col-resize shrink-0 flex items-center justify-center transition-colors group z-20" title="Divisor">
-                        <div className="h-10 w-0.5 bg-[#2a2e39] group-hover:bg-[#C6FF00] rounded-full transition-colors" />
+                    <div className="w-1.5 bg-bg-panel hover:bg-[#C6FF00] cursor-col-resize shrink-0 flex items-center justify-center transition-colors group z-20" title="Divisor">
+                        <div className="h-10 w-0.5 bg-bg-active group-hover:bg-[#C6FF00] rounded-full transition-colors" />
                     </div>
                     {indicatorPanes}
                 </>
@@ -1067,9 +1067,9 @@ const Chart: React.FC<ChartProps> = ({
                 <>
                     {!isMainHidden && mainPanel}
                     {!isMainHidden && !isMainMaximized && (
-                        <div className="h-3 w-full bg-[#131722] hover:bg-[#C6FF00] cursor-row-resize flex items-center justify-center transition-colors group z-20 shrink-0"
+                        <div className="h-3 w-full bg-bg-panel hover:bg-[#C6FF00] cursor-row-resize flex items-center justify-center transition-colors group z-20 shrink-0"
                             onMouseDown={(e) => handleMouseDown(e, 'MAIN')}>
-                            <div className="w-12 h-1 bg-[#2a2e39] group-hover:bg-[#C6FF00] rounded-full transition-colors shadow-sm" />
+                            <div className="w-12 h-1 bg-bg-active group-hover:bg-[#C6FF00] rounded-full transition-colors shadow-sm" />
                         </div>
                     )}
                     {indicatorPanes}

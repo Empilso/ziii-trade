@@ -65,7 +65,7 @@ const BotCard: React.FC<BotCardProps> = ({ id, name, emoji, color, state, onStar
 
     return (
         <div
-            className="rounded border bg-[#0d1117] overflow-hidden"
+            className="rounded border bg-bg overflow-hidden"
             style={{ borderColor: `${color}30` }}
         >
             {/* ── header ── */}
@@ -75,19 +75,19 @@ const BotCard: React.FC<BotCardProps> = ({ id, name, emoji, color, state, onStar
                 onClick={isScanning ? onStop : onStart}
             >
                 <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="text-[10px]">{emoji}</span>
-                    <span className="text-[8px] font-black uppercase truncate" style={{ color }}>
+                    <span className="text-[12px]">{emoji}</span>
+                    <span className="text-[11px] font-black uppercase truncate" style={{ color }}>
                         {name}
                     </span>
                     {state.totalSignalsFound > 0 && (
-                        <span className="text-[7px] font-bold" style={{ color }}>
+                        <span className="text-[11px] font-bold" style={{ color }}>
                             ⚡{state.totalSignalsFound}
                         </span>
                     )}
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
                     <span
-                        className={`text-[7px] font-black uppercase px-1.5 py-0.5 rounded ${isScanning ? 'animate-pulse' : ''}`}
+                        className={`text-[11px] font-black uppercase px-1.5 py-0.5 rounded ${isScanning ? 'animate-pulse' : ''}`}
                         style={{
                             color: statusColor,
                             backgroundColor: `${statusColor}18`,
@@ -97,7 +97,7 @@ const BotCard: React.FC<BotCardProps> = ({ id, name, emoji, color, state, onStar
                         {statusLabel}
                     </span>
                     <button
-                        className="text-[8px] px-1.5 py-0.5 rounded font-black transition-colors"
+                        className="text-[11px] px-1.5 py-0.5 rounded font-black transition-colors"
                         style={{
                             color: isScanning ? '#F23645' : color,
                             backgroundColor: isScanning ? '#F2364520' : `${color}18`,
@@ -112,7 +112,7 @@ const BotCard: React.FC<BotCardProps> = ({ id, name, emoji, color, state, onStar
 
             {/* ── progress bar ── */}
             {isScanning && (
-                <div className="h-0.5 w-full bg-[#131722]">
+                <div className="h-0.5 w-full bg-bg-panel">
                     <div
                         className="h-full transition-all duration-500"
                         style={{
@@ -162,12 +162,12 @@ const BotCard: React.FC<BotCardProps> = ({ id, name, emoji, color, state, onStar
 
             {/* ── footer ── */}
             <div
-                className="flex items-center justify-between px-2 py-1 text-[7px] text-[#555e6e]"
+                className="flex items-center justify-between px-2 py-1 text-[11px] text-text-dim"
                 style={{ borderTop: `1px solid ${color}15` }}
             >
                 <span>
                     próxima:{' '}
-                    <span className={isScanning ? 'text-[#555e6e]' : 'text-[#8a9ab0]'}>
+                    <span className={isScanning ? 'text-text-dim' : 'text-[#8a9ab0]'}>
                         {countdown}
                     </span>
                 </span>
@@ -192,10 +192,10 @@ const BotManagerPanel: React.FC<Props> = ({ watchlist, capital }) => {
     const anyScanning = BOT_CONFIGS.some(cfg => botStates[cfg.id]?.status === 'scanning');
 
     return (
-        <div className="flex flex-col gap-2 p-2 bg-[#0d1117] border-b border-[#1e222d]">
+        <div className="flex flex-col gap-2 p-2 bg-bg border-b border-border">
             {/* ── title bar ── */}
             <div className="flex items-center gap-1.5 px-0.5">
-                <span className="text-[9px] font-black text-[#aab0bb] uppercase tracking-widest">
+                <span className="text-[11px] font-black text-[#aab0bb] uppercase tracking-widest">
                     🤖 BOTS ATIVOS
                 </span>
                 {anyScanning && (

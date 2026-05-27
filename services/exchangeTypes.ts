@@ -2,6 +2,12 @@
 import { CandleData, VolumeData } from '../types';
 
 export type ExchangeType = 'BINANCE' | 'BINGX' | 'ALL';
+export type MarketType = 'SPOT' | 'PERP';
+
+export interface ScannerMarket {
+    exchange: Exclude<ExchangeType, 'ALL'>;
+    marketType: MarketType;
+}
 
 export interface ExchangeTicker {
     symbol: string;

@@ -62,8 +62,8 @@ const IND_LABEL: Record<IndKey, string> = {
 };
 
 const C = {
-    UP: '#C6FF00', DOWN: '#9C27B0', CYAN: '#00E5FF',
-    PURPLE: '#D500F9', WHITE: '#FFFFFF',
+    UP: '#C6FF00', DOWN: '#a47bff', CYAN: '#4dd7e0',
+    PURPLE: '#a47bff', WHITE: '#FFFFFF',
 };
 
 // Espaço fixo topo/fundo dentro do container ECharts (%)
@@ -743,8 +743,8 @@ const ProChart: React.FC<ChartProps> = ({
 
             {/* Overlay de carregamento */}
             {loading && (
-                <div className="absolute inset-0 bg-[#131722] z-40 flex items-center justify-center pointer-events-none">
-                    <div className="w-5 h-5 border-2 border-[#2a2e39] border-t-[#C6FF00] rounded-full animate-spin opacity-70" />
+                <div className="absolute inset-0 bg-bg-panel z-40 flex items-center justify-center pointer-events-none">
+                    <div className="w-5 h-5 border-2 border-border-strong border-t-[#C6FF00] rounded-full animate-spin opacity-70" />
                 </div>
             )}
         </div>

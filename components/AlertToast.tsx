@@ -19,12 +19,12 @@ interface AlertToastProps {
 const AlertToast: React.FC<AlertToastProps> = ({ alert, onClose, onOpen }) => {
     return (
         <div
-            className="absolute bottom-4 right-4 z-50 bg-[#1e222d] border border-l-4 border-[#C6FF00] rounded-lg shadow-2xl p-4 w-72 animate-fade-in flex flex-col gap-1 cursor-pointer hover:bg-[#2a2e39]"
+            className="absolute bottom-4 right-4 z-50 bg-bg-surface border border-l-4 border-[#C6FF00] rounded-lg shadow-2xl p-4 w-72 animate-fade-in flex flex-col gap-1 cursor-pointer hover:bg-bg-active"
             onClick={onOpen}
         >
             <div className="flex justify-between items-start">
                 <div className="flex items-center gap-2">
-                    <div className={`p-1.5 rounded-full ${alert.type === 'BUY' ? 'bg-[#C6FF0020] text-[#C6FF00]' : 'bg-[#9C27B020] text-[#9C27B0]'}`}>
+                    <div className={`p-1.5 rounded-full ${alert.type === 'BUY' ? 'bg-[#C6FF0020] text-accent' : 'bg-[#9C27B020] text-purple'}`}>
                         {alert.type === 'BUY' ? (
                             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
@@ -36,20 +36,20 @@ const AlertToast: React.FC<AlertToastProps> = ({ alert, onClose, onOpen }) => {
                         )}
                     </div>
                     <div>
-                        <h4 className="font-black text-white text-sm">{alert.symbol}</h4>
-                        <span className="text-[10px] text-tvTextMuted font-mono">{alert.timeframe} • SCORE: {alert.score}</span>
+                        <h4 className="font-black text-text-bright text-sm">{alert.symbol}</h4>
+                        <span className="text-[12px] text-text-muted font-mono">{alert.timeframe} • SCORE: {alert.score}</span>
                     </div>
                 </div>
                 <button
                     onClick={(e) => { e.stopPropagation(); onClose(); }}
-                    className="text-tvTextMuted hover:text-white"
+                    className="text-text-muted hover:text-text-bright"
                 >
                     <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                     </svg>
                 </button>
             </div>
-            <p className="text-xs text-gray-300 mt-1">{alert.message}</p>
+            <p className="text-xs text-text mt-1">{alert.message}</p>
         </div>
     );
 };

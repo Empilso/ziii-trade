@@ -67,15 +67,15 @@ const MobileMarketList: React.FC<MobileMarketListProps> = ({
     };
 
     return (
-        <div className="flex flex-col h-full bg-[#131722]">
+        <div className="flex flex-col h-full bg-bg-panel">
             {/* Search & Filter Header */}
-            <div className="p-3 border-b border-tvBorder sticky top-0 bg-[#131722] z-10">
+            <div className="p-3 border-b border-border sticky top-0 bg-bg-panel z-10">
                 <input
                     type="text"
                     placeholder="Buscar Moeda"
                     value={search}
                     onChange={e => setSearch(e.target.value)}
-                    className="w-full bg-[#2a2e39] text-tvText px-4 py-2 rounded-lg text-sm focus:outline-none focus:ring-1 focus:ring-[#F0B90B] placeholder-gray-500"
+                    className="w-full bg-bg-active text-text px-4 py-2 rounded-lg text-sm focus:outline-none focus:ring-1 focus:ring-[#F0B90B] placeholder-gray-500"
                 />
 
                 {/* Sort Chips */}
@@ -90,7 +90,7 @@ const MobileMarketList: React.FC<MobileMarketListProps> = ({
                             key={opt.id}
                             onClick={() => handleSort(opt.id as any)}
                             className={`px-3 py-1 rounded text-xs font-medium whitespace-nowrap transition-colors ${sortBy === opt.id
-                                    ? 'bg-[#2a2e39] text-[#EAECEF]'
+                                    ? 'bg-bg-active text-[#EAECEF]'
                                     : 'text-[#848E9C] hover:text-[#EAECEF]'
                                 }`}
                         >
@@ -112,7 +112,7 @@ const MobileMarketList: React.FC<MobileMarketListProps> = ({
                         <div
                             key={item.symbol}
                             onClick={() => onSelect(item.symbol)}
-                            className={`flex items-center justify-between p-3 border-b border-tvBorder active:bg-[#2a2e39] transition-colors ${activeSymbol === item.symbol ? 'bg-[#2a2e39]' : ''
+                            className={`flex items-center justify-between p-3 border-b border-border active:bg-bg-active transition-colors ${activeSymbol === item.symbol ? 'bg-bg-active' : ''
                                 } ${isOpenTrade ? 'bg-[#C6FF00]/10 border-l-2 border-l-[#C6FF00]' : ''}`}
                         >
                             <div className="flex flex-col">
@@ -127,8 +127,8 @@ const MobileMarketList: React.FC<MobileMarketListProps> = ({
                                 <span className="text-sm font-medium text-[#EAECEF]">{price.toFixed(price < 1 ? 5 : 2)}</span>
                                 <span
                                     className={`text-xs px-2 py-0.5 rounded flex items-center justify-center min-w-[60px] ${isPositive
-                                            ? 'bg-[#0ECB81] text-white'
-                                            : 'bg-[#F6465D] text-white'
+                                            ? 'bg-[#0ECB81] text-text-bright'
+                                            : 'bg-[#F6465D] text-text-bright'
                                         }`}
                                 >
                                     {isPositive ? '+' : ''}{change.toFixed(2)}%

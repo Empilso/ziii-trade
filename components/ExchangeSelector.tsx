@@ -13,7 +13,7 @@ const ExchangeSelector: React.FC<ExchangeSelectorProps> = ({
     isLoading = false
 }) => {
     return (
-        <div className="flex items-center gap-1 bg-[#131722] rounded-lg p-1 border border-tvBorder">
+        <div className="flex items-center gap-1 bg-bg-panel rounded-lg p-1 border border-border">
             {AVAILABLE_EXCHANGES.map(exchange => (
                 <button
                     key={exchange.id}
@@ -24,7 +24,7 @@ const ExchangeSelector: React.FC<ExchangeSelectorProps> = ({
                         transition-all duration-200 ease-out
                         ${selectedExchange === exchange.id
                             ? 'bg-[#C6FF00] text-black shadow-lg shadow-[#C6FF00]/20'
-                            : 'text-tvTextMuted hover:text-white hover:bg-[#2a2e39]'
+                            : 'text-text-muted hover:text-text-bright hover:bg-bg-active'
                         }
                         ${isLoading ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
                     `}
@@ -45,7 +45,7 @@ export const ExchangeBadge: React.FC<{ exchange: ExchangeType }> = ({ exchange }
 
     return (
         <span
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono bg-[#2a2e39] text-tvTextMuted"
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[12px] font-mono bg-bg-active text-text-muted"
             title={info.name}
         >
             {info.icon} {info.id}

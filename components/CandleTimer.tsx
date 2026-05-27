@@ -94,17 +94,17 @@ const CandleTimer: React.FC<CandleTimerProps> = ({ interval }) => {
     return (
         <div className="flex items-center gap-3">
             {/* Relógio Atual */}
-            <div className="flex items-center gap-1.5 bg-[#1e222d] px-2 py-1 rounded border border-tvBorder">
-                <svg className="w-3 h-3 text-tvTextMuted" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <div className="flex items-center gap-1.5 bg-bg-surface px-2 py-1 rounded border border-border">
+                <svg className="w-3 h-3 text-text-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
                 </svg>
-                <span className="text-[11px] font-mono text-white tabular-nums">
+                <span className="text-[11px] font-mono text-text-bright tabular-nums">
                     {formatCurrentTime(currentTime)}
                 </span>
             </div>
 
             {/* Timer de Candle */}
-            <div className="flex items-center gap-1.5 bg-[#1e222d] px-2 py-1 rounded border border-tvBorder relative overflow-hidden">
+            <div className="flex items-center gap-1.5 bg-bg-surface px-2 py-1 rounded border border-border relative overflow-hidden">
                 {/* Barra de progresso de fundo */}
                 <div
                     className="absolute left-0 top-0 bottom-0 opacity-20 transition-all duration-1000"
@@ -119,7 +119,7 @@ const CandleTimer: React.FC<CandleTimerProps> = ({ interval }) => {
                     <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke={getProgressColor()}>
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
                     </svg>
-                    <span className="text-[10px] text-tvTextMuted font-bold uppercase">{interval}</span>
+                    <span className="text-[12px] text-text-muted font-bold uppercase">{interval}</span>
                     <span
                         className="text-[11px] font-mono font-bold tabular-nums"
                         style={{ color: getProgressColor() }}

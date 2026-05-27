@@ -1,365 +1,310 @@
+/* ============================================
+   ZIII TERMINAL — index.css (REFINED, drop-in)
+   ============================================
+   Substitui o index.css atual. Mantém estrutura @import "tailwindcss"
+   + @theme para tokens (Tailwind v4 syntax).
+
+   Após colocar este arquivo, rodar:
+     npm run dev
+   e conferir que nada quebrou. As classes Tailwind antigas que
+   referenciam tvBg/tvPanel/tvBorder/tvGreen/tvRed/tvText/tvTextMuted/tvBlue
+   continuam funcionando — esses tokens estão mapeados para os novos.
+*/
+
 @import "tailwindcss";
 
 @theme {
+  /* Fontes */
   --font-sans: "Inter", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "Roboto", "Helvetica", "Arial", "sans-serif";
-  --font-mono: "JetBrains Mono", "monospace";
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
-  --color-tvBg: #0b0e11;
-  --color-tvPanel: #131722;
-  --color-tvBorder: #1e222d;
-  --color-tvGreen: #089981;
-  --color-tvRed: #f23645;
-  --color-tvText: #d1d4dc;
-  --color-tvTextMuted: #787b86;
-  --color-tvBlue: #2962ff;
-  --color-glass: rgba(19, 23, 34, 0.7);
+  /* Cores — base */
+  --color-bg:          #0a0b0d;
+  --color-bg-panel:    #111318;
+  --color-bg-surface:  #161a20;
+  --color-bg-elevated: #1c2129;
+  --color-bg-hover:    #232831;
+  --color-bg-active:   #2b313c;
 
+  /* Cores — borders */
+  --color-border:        #1f242c;
+  --color-border-strong: #2b313c;
+  --color-border-focus:  #3a4150;
+
+  /* Cores — texto */
+  --color-text:        #e8ecf2;
+  --color-text-bright: #ffffff;
+  --color-text-muted:  #8b91a0;
+  --color-text-dim:    #565d6d;
+  --color-text-faint:  #3d4351;
+
+  /* Cores — accent / brand (lime; default) */
+  --color-accent:      #C6FF00;
+  --color-accent-text: #0a0b0d;
+
+  /* Cores — semantic */
+  --color-green:  #00c08a;
+  --color-red:    #ff4d6d;
+  --color-amber:  #ffa84a;
+  --color-blue:   #4d8eff;
+  --color-purple: #a47bff;
+  --color-cyan:   #4dd7e0;
+
+  /* MAPEAMENTO LEGADO — não remover até confirmar que nada usa */
+  --color-tvBg:        var(--color-bg);
+  --color-tvPanel:     var(--color-bg-panel);
+  --color-tvBorder:    var(--color-border);
+  --color-tvGreen:     var(--color-green);
+  --color-tvRed:       var(--color-red);
+  --color-tvText:      var(--color-text);
+  --color-tvTextMuted: var(--color-text-muted);
+  --color-tvBlue:      var(--color-blue);
+  --color-glass:       rgba(17, 19, 24, 0.7);
+
+  /* Animations */
   --animate-pulse-slow: pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-  --animate-spin-slow: spin 8s linear infinite;
-  --animate-fade-in: fadeIn 0.5s ease-out forwards;
+  --animate-spin-slow:  spin 8s linear infinite;
+  --animate-fade-in:    fadeIn 0.5s ease-out forwards;
 
   @keyframes fadeIn {
-    0% { opacity: 0; transform: translateY(10px); }
+    0%   { opacity: 0; transform: translateY(10px); }
     100% { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes pulse-soft {
+    0%, 100% { opacity: 1; }
+    50%      { opacity: 0.55; }
   }
 }
 
 /* ============================================
-   888PEY - MOBILE RESPONSIVE STYLES
+   CUSTOM PROPERTIES (uso via var(...) no JSX)
+   Estes não viram classes Tailwind — são pra
+   estilos inline e cálculos dinâmicos.
    ============================================ */
+:root {
+  /* Densidade (alterável runtime via [data-density]) */
+  --row-h: 36px;
+  --tile-pad: 14px;
+  --section-gap: 14px;
+  --field-h: 32px;
 
-/* --- Mobile Menu Button --- */
-.mobile-menu-btn {
-    display: none;
+  /* Type scale */
+  --t-cap:    11px;
+  --t-label:  12px;
+  --t-meta:   13px;
+  --t-body:   14px;
+  --t-strong: 15px;
+  --t-sub:    17px;
+  --t-h:      20px;
+  --t-hero:   30px;
+
+  /* Accent derived (atualizados via JS quando troca de paleta) */
+  --accent:      #C6FF00;
+  --accent-soft: rgba(198, 255, 0, 0.10);
+  --accent-line: rgba(198, 255, 0, 0.28);
+  --accent-text: #0a0b0d;
+
+  /* Semantic soft tones */
+  --green-soft: rgba(0, 192, 138, 0.10);
+  --red-soft:   rgba(255, 77, 109, 0.10);
+  --amber-soft: rgba(255, 168, 74, 0.10);
+  --blue-soft:  rgba(77, 142, 255, 0.10);
+
+  /* Radius */
+  --r-sm: 3px;
+  --r:    4px;
+  --r-md: 6px;
+  --r-lg: 8px;
+
+  /* Shadows */
+  --shadow-1:    0 1px 0 rgba(255,255,255,0.02), 0 0 0 1px var(--color-border);
+  --shadow-elev: 0 8px 24px rgba(0,0,0,0.4), 0 0 0 1px var(--color-border);
 }
 
-/* --- Mobile Nav Overlay --- */
+[data-density="compact"] {
+  --row-h: 30px;
+  --tile-pad: 10px;
+  --section-gap: 10px;
+  --field-h: 28px;
+}
+[data-density="comfortable"] {
+  --row-h: 42px;
+  --tile-pad: 18px;
+  --section-gap: 18px;
+  --field-h: 36px;
+}
+
+/* Base */
+html, body {
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-feature-settings: "ss01", "cv02", "cv11";
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow: hidden;
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: var(--t-body);
+}
+
+/* Utilitários */
+.mono {
+  font-family: var(--font-mono);
+  font-feature-settings: "tnum", "zero", "ss01";
+}
+.tab { font-variant-numeric: tabular-nums; }
+.cap {
+  font-size: var(--t-cap);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-text-dim);
+  font-weight: 600;
+}
+
+/* Scrollbar — fino, discreto */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--color-border-strong); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--color-text-dim); }
+
+/* ============================================
+   MOBILE — mantido do index.css original
+   (todas as classes 888PEY abaixo permanecem)
+   ============================================ */
+
+.mobile-menu-btn { display: none; }
+
 .mobile-nav-overlay {
-    display: none;
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.8);
-    z-index: 100;
-    backdrop-filter: blur(4px);
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.8);
+  z-index: 100;
+  backdrop-filter: blur(4px);
 }
+.mobile-nav-overlay.active { display: block; }
 
-.mobile-nav-overlay.active {
-    display: block;
-}
-
-/* --- Mobile Bottom Navigation --- */
 .mobile-bottom-nav {
-    display: none;
-    position: fixed;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    background: #1e222d;
-    border-top: 1px solid #2a2e39;
-    z-index: 50;
-    padding: env(safe-area-inset-bottom, 8px);
+  display: none;
+  position: fixed;
+  bottom: 0; left: 0; right: 0;
+  background: var(--color-bg-panel);
+  border-top: 1px solid var(--color-border-strong);
+  z-index: 50;
+  padding: env(safe-area-inset-bottom, 8px);
 }
 
-/* --- Touch-Friendly Buttons --- */
-.touch-btn {
-    min-height: 44px;
-    min-width: 44px;
-}
+.touch-btn { min-height: 44px; min-width: 44px; }
 
-/* --- Hide Scrollbar on Mobile (for swipe areas) --- */
-.no-scrollbar {
-    -ms-overflow-style: none;
-    scrollbar-width: none;
-}
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
 
-.no-scrollbar::-webkit-scrollbar {
-    display: none;
-}
-
-/* --- Custom Scrollbar for touch scroll --- */
 .custom-scrollbar {
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: thin;
-    scrollbar-color: #2a2e39 transparent;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-strong) transparent;
 }
+.custom-scrollbar::-webkit-scrollbar { width: 4px; height: 4px; }
+.custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+.custom-scrollbar::-webkit-scrollbar-thumb { background: var(--color-border-strong); border-radius: 2px; }
+.custom-scrollbar::-webkit-scrollbar-thumb:hover { background: var(--color-accent); }
 
-.custom-scrollbar::-webkit-scrollbar {
-    width: 4px;
-    height: 4px;
-}
-
-.custom-scrollbar::-webkit-scrollbar-track {
-    background: transparent;
-}
-
-.custom-scrollbar::-webkit-scrollbar-thumb {
-    background: #2a2e39;
-    border-radius: 2px;
-}
-
-.custom-scrollbar::-webkit-scrollbar-thumb:hover {
-    background: #C6FF00;
-}
-
-/* ============================================
-   MOBILE BREAKPOINT STYLES (< 768px)
-   ============================================ */
 @media (max-width: 767px) {
-
-    /* Show mobile menu button */
-    .mobile-menu-btn {
-        display: flex;
-    }
-
-    /* Show bottom nav */
-    .mobile-bottom-nav {
-        display: flex;
-    }
-
-    /* Adjust main content for bottom nav */
-    .main-content-mobile {
-        padding-bottom: 70px !important;
-    }
-
-    /* Hide desktop sidebar by default */
-    .desktop-sidebar {
-        display: none;
-    }
-
-    /* Show mobile sidebar when active */
-    .mobile-sidebar-active {
-        display: flex !important;
-        position: fixed !important;
-        right: 0 !important;
-        top: 0 !important;
-        bottom: 0 !important;
-        width: 85% !important;
-        max-width: 320px !important;
-        z-index: 101 !important;
-        animation: slideInRight 0.3s ease-out;
-    }
-
-    /* Hide left toolbar on mobile */
-    .left-toolbar {
-        display: none !important;
-    }
-
-    /* Full width chart on mobile */
-    .chart-container-mobile {
-        width: 100% !important;
-    }
-
-    /* Compact header on mobile */
-    .header-mobile {
-        padding: 8px !important;
-        gap: 4px !important;
-    }
-
-    /* Hide excess header items on mobile */
-    .hide-on-mobile {
-        display: none !important;
-    }
-
-    /* Show compact version on mobile */
-    .show-on-mobile {
-        display: flex !important;
-    }
-
-    /* Larger touch targets for buttons */
-    .btn-mobile {
-        min-height: 44px;
-        padding: 12px 16px !important;
-    }
-
-    /* Larger text inputs on mobile */
-    input,
-    select {
-        font-size: 16px !important;
-        /* Prevents zoom on iOS */
-    }
-
-    /* Quick Search Modal - Full screen on mobile */
-    .quick-search-modal-mobile {
-        width: 100% !important;
-        max-width: 100% !important;
-        height: 100vh !important;
-        border-radius: 0 !important;
-    }
-
-    /* Trade panel - Bottom sheet on mobile */
-    .trade-panel-mobile {
-        position: fixed !important;
-        bottom: 0 !important;
-        left: 0 !important;
-        right: 0 !important;
-        top: auto !important;
-        width: 100% !important;
-        max-height: 60vh !important;
-        border-radius: 16px 16px 0 0 !important;
-        animation: slideUp 0.3s ease-out;
-    }
-
-    /* Tabs - Scrollable on mobile */
-    .tabs-mobile {
-        overflow-x: auto !important;
-        flex-wrap: nowrap !important;
-    }
-
-    .tabs-mobile>* {
-        flex-shrink: 0 !important;
-    }
-
-    /* Scanner results - Cards layout on mobile */
-    .scanner-results-mobile {
-        display: grid !important;
-        grid-template-columns: 1fr !important;
-        gap: 8px !important;
-    }
-
-    /* Watchlist items - Larger on mobile */
-    .watchlist-item-mobile {
-        padding: 12px 16px !important;
-    }
-
-    /* Timer - Compact on mobile */
-    .timer-mobile {
-        font-size: 10px !important;
-    }
-
-    /* Exchange selector - Full width on mobile */
-    .exchange-selector-mobile {
-        width: 100% !important;
-    }
-
-    .exchange-selector-mobile button {
-        flex: 1 !important;
-        justify-content: center !important;
-    }
+  .mobile-menu-btn { display: flex; }
+  .mobile-bottom-nav { display: flex; }
+  .main-content-mobile { padding-bottom: 70px !important; }
+  .desktop-sidebar { display: none; }
+  .mobile-sidebar-active {
+    display: flex !important;
+    position: fixed !important;
+    right: 0 !important; top: 0 !important; bottom: 0 !important;
+    width: 85% !important;
+    max-width: 320px !important;
+    z-index: 101 !important;
+    animation: slideInRight 0.3s ease-out;
+  }
+  .left-toolbar { display: none !important; }
+  .chart-container-mobile { width: 100% !important; }
+  .header-mobile { padding: 8px !important; gap: 4px !important; }
+  .hide-on-mobile { display: none !important; }
+  .show-on-mobile { display: flex !important; }
+  .btn-mobile { min-height: 44px; padding: 12px 16px !important; }
+  input, select { font-size: 16px !important; }
+  .quick-search-modal-mobile {
+    width: 100% !important; max-width: 100% !important;
+    height: 100vh !important; border-radius: 0 !important;
+  }
+  .trade-panel-mobile {
+    position: fixed !important;
+    bottom: 0 !important; left: 0 !important; right: 0 !important; top: auto !important;
+    width: 100% !important; max-height: 60vh !important;
+    border-radius: 16px 16px 0 0 !important;
+    animation: slideUp 0.3s ease-out;
+  }
+  .tabs-mobile { overflow-x: auto !important; flex-wrap: nowrap !important; }
+  .tabs-mobile > * { flex-shrink: 0 !important; }
+  .scanner-results-mobile {
+    display: grid !important;
+    grid-template-columns: 1fr !important;
+    gap: 8px !important;
+  }
+  .watchlist-item-mobile { padding: 12px 16px !important; }
+  .timer-mobile { font-size: 10px !important; }
+  .exchange-selector-mobile { width: 100% !important; }
+  .exchange-selector-mobile button { flex: 1 !important; justify-content: center !important; }
 }
 
-/* ============================================
-   SMALL MOBILE BREAKPOINT (< 375px)
-   ============================================ */
 @media (max-width: 374px) {
-
-    /* Even more compact styles for very small screens */
-    .header-mobile {
-        padding: 4px !important;
-    }
-
-    .text-xs-mobile {
-        font-size: 10px !important;
-    }
-
-    /* Stack exchange buttons vertically on tiny screens */
-    .exchange-selector-mobile {
-        flex-direction: column !important;
-    }
+  .header-mobile { padding: 4px !important; }
+  .text-xs-mobile { font-size: 10px !important; }
+  .exchange-selector-mobile { flex-direction: column !important; }
 }
 
-/* ============================================
-   TABLET BREAKPOINT (768px - 1024px)
-   ============================================ */
 @media (min-width: 768px) and (max-width: 1024px) {
-
-    /* Narrower sidebar on tablet */
-    .sidebar-tablet {
-        width: 280px !important;
-    }
-
-    /* Hide some indicators on tablet */
-    .hide-on-tablet {
-        display: none !important;
-    }
+  .sidebar-tablet { width: 280px !important; }
+  .hide-on-tablet { display: none !important; }
 }
 
-/* ============================================
-   ANIMATIONS
-   ============================================ */
 @keyframes slideInRight {
-    from {
-        transform: translateX(100%);
-        opacity: 0;
-    }
-
-    to {
-        transform: translateX(0);
-        opacity: 1;
-    }
+  from { transform: translateX(100%); opacity: 0; }
+  to   { transform: translateX(0); opacity: 1; }
 }
-
 @keyframes slideUp {
-    from {
-        transform: translateY(100%);
-    }
-
-    to {
-        transform: translateY(0);
-    }
+  from { transform: translateY(100%); }
+  to   { transform: translateY(0); }
 }
-
 @keyframes slideDown {
-    from {
-        transform: translateY(-100%);
-    }
-
-    to {
-        transform: translateY(0);
-    }
+  from { transform: translateY(-100%); }
+  to   { transform: translateY(0); }
 }
 
-/* ============================================
-   SAFE AREA INSETS (iPhone X and newer)
-   ============================================ */
 @supports (padding: env(safe-area-inset-bottom)) {
-    .safe-area-bottom {
-        padding-bottom: env(safe-area-inset-bottom);
-    }
-
-    .safe-area-top {
-        padding-top: env(safe-area-inset-top);
-    }
+  .safe-area-bottom { padding-bottom: env(safe-area-inset-bottom); }
+  .safe-area-top    { padding-top:    env(safe-area-inset-top); }
 }
 
-/* ============================================
-   PULL TO REFRESH INDICATOR
-   ============================================ */
 .pull-indicator {
-    height: 0;
-    overflow: hidden;
-    transition: height 0.2s ease-out;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+  height: 0;
+  overflow: hidden;
+  transition: height 0.2s ease-out;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
+.pull-indicator.active { height: 50px; }
 
-.pull-indicator.active {
-    height: 50px;
-}
-
-/* ============================================
-   SWIPE GESTURES VISUAL FEEDBACK
-   ============================================ */
 .swipe-hint {
-    position: absolute;
-    top: 50%;
-    transform: translateY(-50%);
-    width: 4px;
-    height: 40px;
-    background: linear-gradient(180deg, transparent, #C6FF00, transparent);
-    border-radius: 2px;
-    opacity: 0;
-    transition: opacity 0.2s ease;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 4px; height: 40px;
+  background: linear-gradient(180deg, transparent, var(--color-accent), transparent);
+  border-radius: 2px;
+  opacity: 0;
+  transition: opacity 0.2s ease;
 }
-
-.swipe-hint.left {
-    left: 0;
-}
-
-.swipe-hint.right {
-    right: 0;
-}
-
-.swipe-hint.visible {
-    opacity: 0.5;
-}
+.swipe-hint.left  { left: 0; }
+.swipe-hint.right { right: 0; }
+.swipe-hint.visible { opacity: 0.5; }

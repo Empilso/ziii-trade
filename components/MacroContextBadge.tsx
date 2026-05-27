@@ -7,11 +7,11 @@ interface Props {
 }
 
 const REGIME_CONFIG: Record<GlobalRegime, { color: string; bg: string; icon: string; pulse: boolean }> = {
-  STRONG_BULL: { color: 'text-[#C6FF00]', bg: 'bg-[#C6FF00]/10 border-[#C6FF00]/30', icon: '🚀', pulse: true },
-  BULL:        { color: 'text-[#089981]', bg: 'bg-[#089981]/10 border-[#089981]/30', icon: '↗', pulse: false },
-  NEUTRAL:     { color: 'text-tvTextMuted', bg: 'bg-[#2a2e39]/60 border-tvBorder', icon: '→', pulse: false },
-  BEAR:        { color: 'text-[#FF9800]',  bg: 'bg-[#FF9800]/10 border-[#FF9800]/30', icon: '↘', pulse: false },
-  CRASH:       { color: 'text-[#F23645]',  bg: 'bg-[#F23645]/10 border-[#F23645]/30', icon: '⚠', pulse: true },
+  STRONG_BULL: { color: 'text-accent', bg: 'bg-[#C6FF00]/10 border-[#C6FF00]/30', icon: '🚀', pulse: true },
+  BULL:        { color: 'text-green', bg: 'bg-[#089981]/10 border-[#089981]/30', icon: '↗', pulse: false },
+  NEUTRAL:     { color: 'text-text-muted', bg: 'bg-bg-active/60 border-border', icon: '→', pulse: false },
+  BEAR:        { color: 'text-amber',  bg: 'bg-[#FF9800]/10 border-[#FF9800]/30', icon: '↘', pulse: false },
+  CRASH:       { color: 'text-red',  bg: 'bg-[#F23645]/10 border-[#F23645]/30', icon: '⚠', pulse: true },
 };
 
 const fmt = (v: number) => {
@@ -24,9 +24,9 @@ const fmt = (v: number) => {
 export const MacroContextBadge: React.FC<Props> = ({ macro, compact = false }) => {
   if (macro.loading) {
     return (
-      <div className="flex items-center gap-1.5 px-2 py-1 rounded border border-tvBorder bg-[#1e222d] animate-pulse">
+      <div className="flex items-center gap-1.5 px-2 py-1 rounded border border-border bg-bg-surface animate-pulse">
         <span className="w-2 h-2 rounded-full bg-tvTextMuted"></span>
-        <span className="text-[8px] font-black text-tvTextMuted uppercase tracking-widest">Macro...</span>
+        <span className="text-[11px] font-black text-text-muted uppercase tracking-widest">Macro...</span>
       </div>
     );
   }
@@ -40,7 +40,7 @@ export const MacroContextBadge: React.FC<Props> = ({ macro, compact = false }) =
         title={macro.regimeLabel}
       >
         <span className={`text-[11px] leading-none ${cfg.pulse ? 'animate-pulse' : ''}`}>{cfg.icon}</span>
-        <span className={`text-[8px] font-black uppercase tracking-widest ${cfg.color}`}>
+        <span className={`text-[11px] font-black uppercase tracking-widest ${cfg.color}`}>
           {macro.regime.replace('_', ' ')}
         </span>
       </div>
@@ -51,15 +51,15 @@ export const MacroContextBadge: React.FC<Props> = ({ macro, compact = false }) =
     <div className={`flex flex-col gap-1.5 p-3 rounded border ${cfg.bg} animate-fade-in`}>
       {/* Header */}
       <div className="flex items-center justify-between">
-        <span className="text-[9px] font-black uppercase tracking-widest text-tvTextMuted">MACRO GLOBAL</span>
-        <span className={`text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded ${cfg.bg} ${cfg.color} border ${cfg.bg.split(' ')[1] ?? ''} ${cfg.pulse ? 'animate-pulse' : ''}`}>
+        <span className="text-[11px] font-black uppercase tracking-widest text-text-muted">MACRO GLOBAL</span>
+        <span className={`text-[11px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded ${cfg.bg} ${cfg.color} border ${cfg.bg.split(' ')[1] ?? ''} ${cfg.pulse ? 'animate-pulse' : ''}`}>
           {cfg.icon} {macro.regime.replace('_', ' ')}
         </span>
       </div>
 
       {/* Score bar */}
       <div className="flex items-center gap-2">
-        <div className="flex-1 h-1.5 bg-[#1e222d] rounded-full overflow-hidden">
+        <div className="flex-1 h-1.5 bg-bg-surface rounded-full overflow-hidden">
           <div
             className={`h-full rounded-full transition-all duration-1000 ${
               macro.regimeScore >= 75 ? 'bg-[#C6FF00]' :
@@ -70,19 +70,19 @@ export const MacroContextBadge: React.FC<Props> = ({ macro, compact = false }) =
             style={{ width: `${macro.regimeScore}%` }}
           />
         </div>
-        <span className={`text-[9px] font-mono font-bold ${cfg.color}`}>{macro.regimeScore}</span>
+        <span className={`text-[11px] font-mono font-bold ${cfg.color}`}>{macro.regimeScore}</span>
       </div>
 
       {/* Metrics */}
       <div className="flex justify-between gap-2">
         {/* BTC Dominance */}
         <div className="flex flex-col">
-          <span className="text-[8px] text-tvTextMuted uppercase tracking-wider">BTC DOM</span>
+          <span className="text-[11px] text-text-muted uppercase tracking-wider">BTC DOM</span>
           <div className="flex items-baseline gap-1">
-            <span className="text-[10px] font-mono font-black text-white">{macro.btcDominance.toFixed(1)}%</span>
+            <span className="text-[12px] font-mono font-black text-text-bright">{macro.btcDominance.toFixed(1)}%</span>
             {macro.btcDominanceDelta !== 0 && (
-              <span className={`text-[8px] font-bold ${
-                macro.btcDominanceDelta > 0 ? 'text-[#FF9800]' : 'text-[#C6FF00]'
+              <span className={`text-[11px] font-bold ${
+                macro.btcDominanceDelta > 0 ? 'text-amber' : 'text-accent'
               }`}>
                 {macro.btcDominanceDelta > 0 ? '+' : ''}{macro.btcDominanceDelta.toFixed(2)}pp
               </span>
@@ -92,12 +92,12 @@ export const MacroContextBadge: React.FC<Props> = ({ macro, compact = false }) =
 
         {/* DeFi TVL */}
         <div className="flex flex-col items-end">
-          <span className="text-[8px] text-tvTextMuted uppercase tracking-wider">DeFi TVL</span>
+          <span className="text-[11px] text-text-muted uppercase tracking-wider">DeFi TVL</span>
           <div className="flex items-baseline gap-1">
-            <span className="text-[10px] font-mono font-black text-white">{fmt(macro.defiTvl)}</span>
+            <span className="text-[12px] font-mono font-black text-text-bright">{fmt(macro.defiTvl)}</span>
             {macro.defiTvlChange24h !== 0 && (
-              <span className={`text-[8px] font-bold ${
-                macro.defiTvlChange24h > 0 ? 'text-[#089981]' : 'text-[#F23645]'
+              <span className={`text-[11px] font-bold ${
+                macro.defiTvlChange24h > 0 ? 'text-green' : 'text-red'
               }`}>
                 {macro.defiTvlChange24h > 0 ? '+' : ''}{macro.defiTvlChange24h.toFixed(1)}%
               </span>
@@ -107,7 +107,7 @@ export const MacroContextBadge: React.FC<Props> = ({ macro, compact = false }) =
       </div>
 
       {/* Regime label */}
-      <p className={`text-[8px] leading-snug ${cfg.color} opacity-80`}>{macro.regimeLabel}</p>
+      <p className={`text-[11px] leading-snug ${cfg.color} opacity-80`}>{macro.regimeLabel}</p>
     </div>
   );
 };

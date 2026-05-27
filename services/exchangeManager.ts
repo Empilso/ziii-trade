@@ -1,10 +1,10 @@
 // Serviço unificado para gerenciar múltiplas corretoras
 import { CandleData, VolumeData } from '../types';
-import { ExchangeType, ExchangeTicker } from './exchangeTypes';
+import { ExchangeType, ExchangeTicker, MarketType, ScannerMarket } from './exchangeTypes';
 import { fetchTopPairs as fetchBinancePairs, fetchHistoricalData as fetchBinanceHistory, connectMarketStream as connectBinanceStream } from './binanceService';
 import { fetchBingXPairs, fetchBingXHistoricalData, connectBingXStream } from './bingxService';
 
-export type { ExchangeType, ExchangeTicker };
+export type { ExchangeType, ExchangeTicker, MarketType, ScannerMarket };
 
 // Estado atual da exchange selecionada
 let currentExchange: ExchangeType = 'BINANCE';
@@ -100,6 +100,40 @@ export const connectStream = (
     // Default: Binance
     return connectBinanceStream(symbol, interval, onMessage);
 };
+
+// Busca lista de perpétuos Binance (USDT)
+let _perpCache: { ts: number; symbols: string[] } | null = null;
+export async function fetchBinancePerpPairs(): Promise<string[]> {
+    if (_perpCache && Date.now() - _perpCache.ts < 10 * 60 * 1000) return _perpCache.symbols;
+    try {
+        const res = await fetch('https://fapi.binance.com/fapi/v1/exchangeInfo');
+        if (!res.ok) throw new Error('fapi exchangeInfo failed');
+        const data = await res.json();
+        const symbols: string[] = (data.symbols as any[])
+            .filter(s => s.status === 'TRADING' && s.contractType === 'PERPETUAL' && s.quoteAsset === 'USDT')
+            .map(s => s.symbol)
+            .sort();
+        _perpCache = { ts: Date.now(), symbols };
+        return symbols;
+    } catch (e) {
+        console.error('fetchBinancePerpPairs:', e);
+        return _perpCache?.symbols ?? [];
+    }
+}
+
+// Retorna lista de símbolos para scan baseada em exchange + mercado
+export async function fetchScannerSymbols(market: ScannerMarket): Promise<string[]> {
+    if (market.exchange === 'BINGX') {
+        const pairs = await fetchBingXPairs();
+        return pairs.map(p => p.symbol);
+    }
+    if (market.marketType === 'PERP') {
+        return fetchBinancePerpPairs();
+    }
+    // Binance Spot
+    const pairs = await fetchPairsFromExchange('BINANCE');
+    return pairs.map(p => p.symbol);
+}
 
 // Lista de exchanges disponíveis
 export const AVAILABLE_EXCHANGES: { id: ExchangeType; name: string; icon: string }[] = [

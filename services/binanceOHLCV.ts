@@ -4,7 +4,9 @@
 import { idb } from './idbCache';
 import type { OHLCVPoint } from '../config/leadLagConfig';
 
-const BASE = 'https://api.binance.com/api/v3';
+const BASE_SPOT = 'https://api.binance.com/api/v3';
+const BASE_PERP = 'https://fapi.binance.com/fapi/v1';
+const BASE = BASE_SPOT; // compatibilidade retroativa
 
 function parseKlines(raw: number[][]): OHLCVPoint[] {
     return raw.map((k, i) => {
@@ -27,8 +29,10 @@ export async function fetchOHLCV(
     interval: string,
     limit: number,
     useCache = true,
+    market: 'SPOT' | 'PERP' = 'SPOT',
 ): Promise<OHLCVPoint[]> {
-    const cacheKey = `ohlcv_${symbol}_${interval}_${limit}`;
+    const base = market === 'PERP' ? BASE_PERP : BASE_SPOT;
+    const cacheKey = `ohlcv_${market}_${symbol}_${interval}_${limit}`;
 
     if (useCache) {
         const cached = await idb.leadlag.get<OHLCVPoint[]>(cacheKey);
@@ -36,7 +40,7 @@ export async function fetchOHLCV(
     }
 
     const resp = await fetch(
-        `${BASE}/klines?symbol=${encodeURIComponent(symbol)}&interval=${interval}&limit=${limit}`,
+        `${base}/klines?symbol=${encodeURIComponent(symbol)}&interval=${interval}&limit=${limit}`,
     );
     if (!resp.ok) throw new Error(`OHLCV ${symbol}: HTTP ${resp.status}`);
 
@@ -50,15 +54,15 @@ export async function fetchMultipleOHLCV(
     symbols: string[],
     interval: string,
     limit: number,
-    opts: { useCache?: boolean; onProgress?: (done: number, total: number, current: string) => void } = {},
+    opts: { useCache?: boolean; onProgress?: (done: number, total: number, current: string) => void; market?: 'SPOT' | 'PERP' } = {},
 ): Promise<Map<string, OHLCVPoint[]>> {
-    const { useCache = true, onProgress } = opts;
+    const { useCache = true, onProgress, market = 'SPOT' } = opts;
     const result = new Map<string, OHLCVPoint[]>();
 
     for (let i = 0; i < symbols.length; i++) {
         const sym = symbols[i];
         try {
-            const data = await fetchOHLCV(sym, interval, limit, useCache);
+            const data = await fetchOHLCV(sym, interval, limit, useCache, market);
             result.set(sym, data);
         } catch (err) {
             console.warn(`[binanceOHLCV] Falha em ${sym}:`, err);
