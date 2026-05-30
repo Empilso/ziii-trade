@@ -39,6 +39,8 @@ import SwingMatrixPanel from './components/SwingMatrixPanel';
 import ScannerMarketFilter, { DEFAULT_SCANNER_MARKET } from './components/ScannerMarketFilter';
 import type { ScannerMarket } from './services/exchangeTypes';
 import { fetchScannerSymbols } from './services/exchangeManager';
+import type { SwingRow } from './hooks/useSwingScanner';
+import type { SwingLevel } from './components/Chart';
 
 type MarketType = 'CRYPTO' | 'B3';
 type WatchlistFilter = 'ALL' | 'GAINERS' | 'LOSERS' | 'VOL' | 'AI' | 'DEFI' | 'L1' | 'GAMING' | 'MEME';
@@ -146,6 +148,7 @@ const App: React.FC = () => {
     const [scanMarketSymbols, setScanMarketSymbols] = useState<Record<string, string[]>>({});
     const [isLoadingExchange, setIsLoadingExchange] = useState(false);
     const [currentPrice, setCurrentPrice] = useState<number | null>(null);
+    const [swingRows, setSwingRows] = useState<SwingRow[]>([]);
 
     const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -223,6 +226,21 @@ const App: React.FC = () => {
 
     const intervals = ['1m', '5m', '15m', '1h', '4h', '1d', '1w'];
     const activeTab = tabs.find(t => t.id === activeTabId) || tabs[0];
+
+    const swingLevels = useMemo<SwingLevel[]>(() => {
+        const row = swingRows.find(r => r.symbol === activeTab?.symbol)
+        if (!row) return []
+        const entries = row.cells as Record<string, { type: string; pivotPrice: number; touches: number; score: number } | undefined>
+        return Object.entries(entries)
+            .filter(([, c]) => c && c.type !== 'NEUTRAL')
+            .map(([tf, c]) => ({
+                price: c!.pivotPrice,
+                type: c!.type as 'TOP' | 'BOTTOM',
+                tf,
+                touches: c!.touches,
+                score: c!.score,
+            }))
+    }, [swingRows, activeTab?.symbol])
 
     // --- HOOKS ---
     const {
@@ -1376,6 +1394,7 @@ const App: React.FC = () => {
                                             focusTimestamp={focusTimestamp}
                                             championMarkers={championMarkers}
                                             showTradeLines={showTradeLines}
+                                            swingLevels={swingLevels}
                                         />
                                 ) : (
                                     <ProChart
@@ -1803,7 +1822,7 @@ const App: React.FC = () => {
                                                 <div className="flex rounded overflow-hidden border border-border-strong bg-bg-panel shrink-0">
                                                     <button onClick={() => setMasterViewMode('LIST')} className={`px-2 py-0.5 text-[11px] font-black uppercase transition-all ${masterViewMode === 'LIST' ? 'bg-[#E040FB] text-black' : 'text-text-dim hover:text-white'}`}>LIST</button>
                                                     <button onClick={() => setMasterViewMode('MATRIX')} className={`px-2 py-0.5 text-[11px] font-black uppercase transition-all ${masterViewMode === 'MATRIX' ? 'bg-[#C6FF00] text-black' : 'text-text-dim hover:text-white'}`}>MTX</button>
-                                                    <button onClick={() => setMasterViewMode('SWING')} className={`px-2 py-0.5 text-[11px] font-black uppercase transition-all ${masterViewMode === 'SWING' ? 'bg-[#FF9800] text-black' : 'text-text-dim hover:text-white'}`}>⊞</button>
+                                                    <button onClick={() => setMasterViewMode('SWING')} className={`px-2 py-0.5 text-[11px] font-black uppercase transition-all ${masterViewMode === 'SWING' ? 'bg-[#FF9800] text-black' : 'text-text-dim hover:text-white'}`}>SW</button>
                                                 </div>
                                                 <button
                                                     onClick={() => {
@@ -1964,7 +1983,7 @@ const App: React.FC = () => {
                                                         <div className="flex flex-col h-full min-h-0">
                                                             {/* Banner de combinação */}
                                                             <div className="shrink-0 px-3 py-1.5 border-b border-border-strong flex items-center justify-between bg-bg-surface">
-                                                                <span className="text-[10px] font-black uppercase text-[#FF9800]">⊞ Swing Matrix</span>
+                                                                <span className="text-[10px] font-black uppercase text-[#FF9800]">SW SWING MATRIX</span>
                                                                 <button
                                                                     onClick={() => setMasterSwingCombine(v => !v)}
                                                                     className="flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-black uppercase transition-all"
@@ -1982,6 +2001,9 @@ const App: React.FC = () => {
                                                                     onlySymbols={masterSwingCombine && masterSignals.length > 0
                                                                         ? masterSignals.map((s: MasterSignal) => s.symbol)
                                                                         : undefined}
+                                                                    onSelectSymbol={(symbol, tf) => handleOpenSymbol(symbol, tf)}
+                                                                    onAddTrade={(symbol, direction, price, tf, score) => addTrade(symbol, direction, price, tf, score, price * 0.015, defaultLeverage, defaultCapital)}
+                                                                    onRowsChange={setSwingRows}
                                                                 />
                                                             </div>
                                                         </div>

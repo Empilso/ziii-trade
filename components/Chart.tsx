@@ -42,6 +42,14 @@ export interface ChampionChartMarker {
     label: string;
 }
 
+export interface SwingLevel {
+    price: number;
+    type: 'TOP' | 'BOTTOM';
+    tf: string;
+    touches: number;
+    score: number;
+}
+
 interface ChartProps {
     symbol: string;
     interval: string;
@@ -59,6 +67,7 @@ interface ChartProps {
     focusTimestamp?: number | null;
     championMarkers?: ChampionChartMarker[];
     showTradeLines?: boolean;
+    swingLevels?: SwingLevel[];
 }
 
 // Cores das linhas de trade — mais visíveis
@@ -88,7 +97,7 @@ const Chart: React.FC<ChartProps> = ({
     symbol, interval, visibleIndicators, onSignalsUpdate, onPriceUpdate,
     backtestTrades, drawingTool = 'NONE', onDrawingComplete = () => {},
     openTrades = [], closedTrades = [], onUpdateTrade, splitView = false,
-    focusTimestamp, championMarkers = [], showTradeLines = true,
+    focusTimestamp, championMarkers = [], showTradeLines = true, swingLevels = [],
 }) => {
     const [mainChartHeight, setMainChartHeight] = useState<number>(() => {
         try { const v = parseInt(localStorage.getItem('ziii_mainChartH') ?? ''); return isFinite(v) && v > 100 ? v : 450; } catch { return 450; }
@@ -138,6 +147,7 @@ const Chart: React.FC<ChartProps> = ({
     const volumeSeriesRef = useRef<ISeriesApi<"Histogram"> | null>(null);
     const fibLinesRef = useRef<any[]>([]);
     const tradeLinesRef = useRef<Map<string, { entry: IPriceLine; sl: IPriceLine; tp: IPriceLine }>>(new Map());
+    const swingLinesRef = useRef<IPriceLine[]>([]);
     const markersPluginRef = useRef<ISeriesMarkersPluginApi<UTCTimestamp> | null>(null);
     const dragRef = useRef<{ tradeId: string; field: 'sl' | 'tp'; line: IPriceLine } | null>(null);
     const bbUpperRef = useRef<ISeriesApi<"Line"> | null>(null);
@@ -585,6 +595,37 @@ const Chart: React.FC<ChartProps> = ({
             }
         });
     }, [openTrades, symbol, seriesVersion, showTradeLines]);
+
+    // ── SWING LEVELS ──────────────────────────────────────────────────────────
+    useEffect(() => {
+        const series = candleSeriesRef.current;
+        if (!series) return;
+
+        // Remove previous lines
+        swingLinesRef.current.forEach(l => { try { series.removePriceLine(l); } catch {} });
+        swingLinesRef.current = [];
+
+        if (!swingLevels || swingLevels.length === 0) return;
+
+        for (const lvl of swingLevels) {
+            const isTop = lvl.type === 'TOP';
+            const strong = lvl.score >= 75;
+            const color = isTop
+                ? (strong ? 'rgba(242,54,69,0.85)' : 'rgba(242,54,69,0.50)')
+                : (strong ? 'rgba(198,255,0,0.85)'  : 'rgba(38,166,154,0.60)')
+            const arrow = isTop ? '▲' : '▼'
+            const title = `${arrow} ${lvl.tf} ${lvl.touches}×`
+            const line = series.createPriceLine({
+                price: lvl.price,
+                color,
+                lineWidth: strong ? 2 : 1,
+                lineStyle: strong ? 3 : 2,
+                axisLabelVisible: true,
+                title,
+            });
+            swingLinesRef.current.push(line);
+        }
+    }, [swingLevels, seriesVersion]);
 
     // ── DRAG SL/TP ────────────────────────────────────────────────────────────
     useEffect(() => {

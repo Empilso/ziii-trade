@@ -94,7 +94,8 @@ function countTouches(candles: OHLCVPoint[], level: number, zonePct = 0.6): numb
 
 // ── Análise de um par símbolo×TF ──────────────────────────────────────────────
 
-const PROXIMITY_THRESHOLD = 1.5 // %
+// Mostra sinal até 5% de distância — valores além ficam em NEUTRAL
+const PROXIMITY_THRESHOLD = 5.0 // %
 
 function analyzeCell(candles: OHLCVPoint[]): SwingCell {
     const neutral: SwingCell = { type: 'NEUTRAL', score: 0, touches: 0, pivotPrice: 0, proximity: 0, rsiDiv: false }
@@ -115,6 +116,7 @@ function analyzeCell(candles: OHLCVPoint[]): SwingCell {
         ? Math.abs(currentPrice - lastBottom.price) / lastBottom.price * 100
         : Infinity
 
+    // Escolhe o pivot mais próximo dentro do threshold
     const isTopActive = topProx <= PROXIMITY_THRESHOLD
     const isBotActive = botProx <= PROXIMITY_THRESHOLD
 

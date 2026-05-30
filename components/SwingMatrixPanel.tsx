@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { useSwingScanner, SWING_TFS } from '../hooks/useSwingScanner'
 import type { SwingRow, SwingCell, SwingTF } from '../hooks/useSwingScanner'
 import ScannerMarketFilter, { DEFAULT_SCANNER_MARKET } from './ScannerMarketFilter'
@@ -103,12 +103,15 @@ interface DetailProps {
     tf: SwingTF
     cell: SwingCell
     onClose: () => void
+    onSelectSymbol?: (symbol: string, tf: string) => void
+    onAddTrade?: (symbol: string, direction: 'BUY' | 'SELL', price: number, tf: string, score: number) => void
 }
 
-function DetailCard({ symbol, tf, cell, onClose }: DetailProps) {
+function DetailCard({ symbol, tf, cell, onClose, onSelectSymbol, onAddTrade }: DetailProps) {
     const isBottom = cell.type === 'BOTTOM'
     const accentColor = isBottom ? (cell.score >= 75 ? '#C6FF00' : '#26a69a') : '#F23645'
     const typeLabel = isBottom ? 'FUNDO' : 'TOPO'
+    const direction: 'BUY' | 'SELL' = isBottom ? 'BUY' : 'SELL'
 
     return (
         <div
@@ -153,6 +156,36 @@ function DetailCard({ symbol, tf, cell, onClose }: DetailProps) {
                     style={{ width: `${cell.score}%`, background: accentColor }}
                 />
             </div>
+
+            {/* Ações */}
+            <div className="flex items-center gap-2 pt-1">
+                {onSelectSymbol && (
+                    <button
+                        onClick={() => onSelectSymbol(symbol, tf)}
+                        className="flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-black uppercase transition-all"
+                        style={{
+                            background: 'rgba(255,255,255,0.07)',
+                            color: 'var(--text-bright)',
+                            border: '1px solid rgba(255,255,255,0.12)',
+                        }}
+                    >
+                        📈 Ver no Gráfico
+                    </button>
+                )}
+                {onAddTrade && (
+                    <button
+                        onClick={() => onAddTrade(symbol, direction, cell.pivotPrice, tf, cell.score)}
+                        className="flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-black uppercase transition-all ml-auto"
+                        style={{
+                            background: isBottom ? 'rgba(198,255,0,0.12)' : 'rgba(242,54,69,0.15)',
+                            color: isBottom ? '#C6FF00' : '#F23645',
+                            border: `1px solid ${isBottom ? 'rgba(198,255,0,0.3)' : 'rgba(242,54,69,0.3)'}`,
+                        }}
+                    >
+                        + Acompanhar
+                    </button>
+                )}
+            </div>
         </div>
     )
 }
@@ -194,11 +227,18 @@ type TypeFilter = 'ALL' | 'TOP' | 'BOTTOM'
 type TouchFilter = 0 | 2 | 3 | 5
 
 interface SwingMatrixPanelProps {
-    onlySymbols?: string[]  // quando passado, filtra os resultados a esses símbolos
+    onlySymbols?: string[]
+    onSelectSymbol?: (symbol: string, tf: string) => void
+    onAddTrade?: (symbol: string, direction: 'BUY' | 'SELL', price: number, tf: string, score: number) => void
+    onRowsChange?: (rows: SwingRow[]) => void
 }
 
-export default function SwingMatrixPanel({ onlySymbols }: SwingMatrixPanelProps = {}) {
+export default function SwingMatrixPanel({ onlySymbols, onSelectSymbol, onAddTrade, onRowsChange }: SwingMatrixPanelProps = {}) {
     const scanner = useSwingScanner()
+
+    useEffect(() => {
+        if (scanner.phase === 'DONE' && onRowsChange) onRowsChange(scanner.rows)
+    }, [scanner.phase, scanner.rows, onRowsChange])
     const [market, setMarket] = useState<ScannerMarket>(DEFAULT_SCANNER_MARKET)
     const [typeFilter, setTypeFilter] = useState<TypeFilter>('ALL')
     const [minTouches, setMinTouches] = useState<TouchFilter>(0)
@@ -470,6 +510,8 @@ export default function SwingMatrixPanel({ onlySymbols }: SwingMatrixPanelProps 
                     tf={selected.tf}
                     cell={selectedCell}
                     onClose={() => setSelected(null)}
+                    onSelectSymbol={onSelectSymbol}
+                    onAddTrade={onAddTrade}
                 />
             )}
 
