@@ -36,6 +36,7 @@ import ChampionPanel from './components/ChampionPanel';
 import ScannerHubPanel from './components/ScannerHubPanel';
 import CorrIntelligencePanel from './components/CorrIntelligencePanel';
 import SwingMatrixPanel from './components/SwingMatrixPanel';
+import CandlePatternPanel from './components/CandlePatternPanel';
 import ScannerMarketFilter, { DEFAULT_SCANNER_MARKET } from './components/ScannerMarketFilter';
 import type { ScannerMarket } from './services/exchangeTypes';
 import { fetchScannerSymbols } from './services/exchangeManager';
@@ -308,7 +309,7 @@ const App: React.FC = () => {
         setMasterPresets({ ...masterPresets, [editingPresetId]: presetEditDraft });
         closePresetEdit();
     };
-    const [masterViewMode, setMasterViewMode] = useLocalStorage<'LIST' | 'MATRIX' | 'SWING'>('ziii_masterView', 'LIST');
+    const [masterViewMode, setMasterViewMode] = useLocalStorage<'LIST' | 'MATRIX' | 'SWING' | 'CANDLE'>('ziii_masterView', 'LIST');
     const [masterSwingCombine, setMasterSwingCombine] = useState(false);
     const [masterExpanded, setMasterExpanded] = useState<Set<string>>(new Set());
     const [masterMarketCaps, setMasterMarketCaps] = useState<Record<string, number>>({});
@@ -1823,6 +1824,7 @@ const App: React.FC = () => {
                                                     <button onClick={() => setMasterViewMode('LIST')} className={`px-2 py-0.5 text-[11px] font-black uppercase transition-all ${masterViewMode === 'LIST' ? 'bg-[#E040FB] text-black' : 'text-text-dim hover:text-white'}`}>LIST</button>
                                                     <button onClick={() => setMasterViewMode('MATRIX')} className={`px-2 py-0.5 text-[11px] font-black uppercase transition-all ${masterViewMode === 'MATRIX' ? 'bg-[#C6FF00] text-black' : 'text-text-dim hover:text-white'}`}>MTX</button>
                                                     <button onClick={() => setMasterViewMode('SWING')} className={`px-2 py-0.5 text-[11px] font-black uppercase transition-all ${masterViewMode === 'SWING' ? 'bg-[#FF9800] text-black' : 'text-text-dim hover:text-white'}`}>SW</button>
+                                                    <button onClick={() => setMasterViewMode('CANDLE')} className={`px-2 py-0.5 text-[11px] font-black uppercase transition-all ${masterViewMode === 'CANDLE' ? 'bg-[#4dd7e0] text-black' : 'text-text-dim hover:text-white'}`}>CP</button>
                                                 </div>
                                                 <button
                                                     onClick={() => {
@@ -2006,6 +2008,13 @@ const App: React.FC = () => {
                                                                     onRowsChange={setSwingRows}
                                                                 />
                                                             </div>
+                                                        </div>
+                                                    ) : masterViewMode === 'CANDLE' ? (
+                                                        <div className="flex flex-col h-full min-h-0">
+                                                            <CandlePatternPanel
+                                                                onSelectSymbol={(symbol, tf) => handleOpenSymbol(symbol, tf)}
+                                                                onAddTrade={(symbol, direction, price, tf, score) => addTrade(symbol, direction, price, tf, score, price * 0.015, defaultLeverage, defaultCapital)}
+                                                            />
                                                         </div>
                                                     ) : masterViewMode === 'MATRIX' ? (
                                                         <div className="flex flex-col animate-fade-in">
