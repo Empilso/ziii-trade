@@ -35,6 +35,7 @@ import CoinIntelPanel from './components/CoinIntelPanel';
 import ChampionPanel from './components/ChampionPanel';
 import ScannerHubPanel from './components/ScannerHubPanel';
 import CorrIntelligencePanel from './components/CorrIntelligencePanel';
+import SwingMatrixPanel from './components/SwingMatrixPanel';
 import ScannerMarketFilter, { DEFAULT_SCANNER_MARKET } from './components/ScannerMarketFilter';
 import type { ScannerMarket } from './services/exchangeTypes';
 import { fetchScannerSymbols } from './services/exchangeManager';
@@ -289,7 +290,8 @@ const App: React.FC = () => {
         setMasterPresets({ ...masterPresets, [editingPresetId]: presetEditDraft });
         closePresetEdit();
     };
-    const [masterViewMode, setMasterViewMode] = useLocalStorage<'LIST' | 'MATRIX'>('ziii_masterView', 'LIST');
+    const [masterViewMode, setMasterViewMode] = useLocalStorage<'LIST' | 'MATRIX' | 'SWING'>('ziii_masterView', 'LIST');
+    const [masterSwingCombine, setMasterSwingCombine] = useState(false);
     const [masterExpanded, setMasterExpanded] = useState<Set<string>>(new Set());
     const [masterMarketCaps, setMasterMarketCaps] = useState<Record<string, number>>({});
     const [showLiquidations, setShowLiquidations] = useLocalStorage<boolean>('ziii_showLiq', false);
@@ -1801,6 +1803,7 @@ const App: React.FC = () => {
                                                 <div className="flex rounded overflow-hidden border border-border-strong bg-bg-panel shrink-0">
                                                     <button onClick={() => setMasterViewMode('LIST')} className={`px-2 py-0.5 text-[11px] font-black uppercase transition-all ${masterViewMode === 'LIST' ? 'bg-[#E040FB] text-black' : 'text-text-dim hover:text-white'}`}>LIST</button>
                                                     <button onClick={() => setMasterViewMode('MATRIX')} className={`px-2 py-0.5 text-[11px] font-black uppercase transition-all ${masterViewMode === 'MATRIX' ? 'bg-[#C6FF00] text-black' : 'text-text-dim hover:text-white'}`}>MTX</button>
+                                                    <button onClick={() => setMasterViewMode('SWING')} className={`px-2 py-0.5 text-[11px] font-black uppercase transition-all ${masterViewMode === 'SWING' ? 'bg-[#FF9800] text-black' : 'text-text-dim hover:text-white'}`}>⊞</button>
                                                 </div>
                                                 <button
                                                     onClick={() => {
@@ -1894,7 +1897,7 @@ const App: React.FC = () => {
                                                                         )}
                                                                     </button>
                                                                     {/* Info tooltip */}
-                                                                    <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 z-50 hidden group-hover/preset:block pointer-events-none">
+                                                                    <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 z-[9999] hidden group-hover/preset:block pointer-events-none">
                                                                         <div className="bg-[#0d0f16] border rounded-lg px-2.5 py-2 text-[11px] w-44 shadow-xl leading-relaxed"
                                                                             style={{ borderColor: `${p.color}40`, color: p.color }}>
                                                                             <div className="font-black uppercase mb-1 flex items-center gap-1">
@@ -1957,7 +1960,32 @@ const App: React.FC = () => {
                                                 </div>
                                             ) : (
                                                 <>
-                                                    {masterViewMode === 'MATRIX' ? (
+                                                    {masterViewMode === 'SWING' ? (
+                                                        <div className="flex flex-col h-full min-h-0">
+                                                            {/* Banner de combinação */}
+                                                            <div className="shrink-0 px-3 py-1.5 border-b border-border-strong flex items-center justify-between bg-bg-surface">
+                                                                <span className="text-[10px] font-black uppercase text-[#FF9800]">⊞ Swing Matrix</span>
+                                                                <button
+                                                                    onClick={() => setMasterSwingCombine(v => !v)}
+                                                                    className="flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-black uppercase transition-all"
+                                                                    style={{
+                                                                        background: masterSwingCombine ? 'rgba(224,64,251,0.2)' : 'rgba(255,255,255,0.05)',
+                                                                        color: masterSwingCombine ? '#E040FB' : 'var(--text-dim)',
+                                                                        border: `1px solid ${masterSwingCombine ? 'rgba(224,64,251,0.4)' : 'transparent'}`,
+                                                                    }}
+                                                                >
+                                                                    🔗 {masterSwingCombine ? `Mestre (${masterSignals.length})` : 'Combinar Mestre'}
+                                                                </button>
+                                                            </div>
+                                                            <div className="flex-1 min-h-0">
+                                                                <SwingMatrixPanel
+                                                                    onlySymbols={masterSwingCombine && masterSignals.length > 0
+                                                                        ? masterSignals.map((s: MasterSignal) => s.symbol)
+                                                                        : undefined}
+                                                                />
+                                                            </div>
+                                                        </div>
+                                                    ) : masterViewMode === 'MATRIX' ? (
                                                         <div className="flex flex-col animate-fade-in">
                                                             <div className="grid grid-cols-[1fr_auto_auto_auto_auto_auto] gap-x-3 px-4 py-2 bg-bg border-b border-border-strong sticky top-0 z-10">
                                                                 <span className="text-[11px] text-text-muted font-black uppercase tracking-widest">Moeda</span>

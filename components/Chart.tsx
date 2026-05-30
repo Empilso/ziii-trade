@@ -156,6 +156,10 @@ const Chart: React.FC<ChartProps> = ({
     const stochDRef = useRef<ISeriesApi<"Line"> | null>(null);
     const obvSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
 
+    // Rastreia se os dados atuais são de uma carga inicial (símbolo/intervalo mudou)
+    const isInitialLoadRef = useRef(true);
+    const prevSymbolIntervalRef = useRef(`${symbol}_${interval}`);
+
     // ── FIX #1: Refs para drawingTool/drawStart/data — lidos dentro dos handlers
     // sem precisar de deps no useEffect do chart, evitando recriação do chart
     const drawingToolRef = useRef(drawingTool);
@@ -282,6 +286,12 @@ const Chart: React.FC<ChartProps> = ({
     useEffect(() => {
         let connection: { close: () => void } | null = null;
         let cancelled = false;
+        // Marca que o próximo setData é uma carga inicial (não update de WS)
+        const key = `${symbol}_${interval}`;
+        if (prevSymbolIntervalRef.current !== key) {
+            isInitialLoadRef.current = true;
+            prevSymbolIntervalRef.current = key;
+        }
         setIsTransitioning(true);
         setData([]); setVolData([]);
 
@@ -811,7 +821,14 @@ const Chart: React.FC<ChartProps> = ({
         if (data.length === 0) return;
         if (candleSeriesRef.current) {
             const validData = data.filter(d => !isNaN(d.open) && !isNaN(d.close));
-            if (validData.length > 0) candleSeriesRef.current.setData(validData as unknown as CandlestickData<UTCTimestamp>[]);
+            if (validData.length > 0) {
+                candleSeriesRef.current.setData(validData as unknown as CandlestickData<UTCTimestamp>[]);
+                // Auto-fit na carga inicial do símbolo/intervalo
+                if (isInitialLoadRef.current && mainChartRef.current) {
+                    mainChartRef.current.timeScale().fitContent();
+                    isInitialLoadRef.current = false;
+                }
+            }
         }
         if (volumeSeriesRef.current && indicatorsData) {
             const volSMA = indicatorsData.volSMA;

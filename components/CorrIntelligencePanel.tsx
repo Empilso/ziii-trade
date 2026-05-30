@@ -1,4 +1,5 @@
 import React, { useState, useCallback } from 'react';
+import ReactDOM from 'react-dom';
 import { useCorrIntelligence } from '../hooks/useCorrIntelligence';
 import { CI_ACTION_COLOR, CI_ACTION_LABEL, CI_STRATEGIES, CI_DEFAULT_CONFIG, type PairIntelligence, type CorrConfig, type CIStrategy } from '../config/corrIntelligenceConfig';
 import DualChartModal from './DualChartModal';
@@ -571,8 +572,9 @@ export default function CorrIntelligencePanel() {
             {showConfig && (
                 <ConfigModal config={config} onSave={handleSave} onClose={() => setShowConfig(false)} />
             )}
-            {selectedPair && (
-                <DualChartModal pair={selectedPair} onClose={closePair} />
+            {selectedPair && ReactDOM.createPortal(
+                <DualChartModal pair={selectedPair} onClose={closePair} />,
+                document.body
             )}
         </div>
     );
