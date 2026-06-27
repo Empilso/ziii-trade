@@ -53,11 +53,11 @@ interface PaneSizes {
     splitIndH: Record<string, number>;
 }
 
-const IND_ORDER = ['Didi', 'ADX', 'TRIX', 'STOCH', 'OBV'] as const;
+const IND_ORDER = ['Didi', 'ADX', 'RSI', 'TRIX', 'STOCH', 'OBV'] as const;
 type IndKey = typeof IND_ORDER[number];
 
 const IND_LABEL: Record<IndKey, string> = {
-    Didi: 'AGULHADA DIDI', ADX: 'ADX (14)',
+    Didi: 'AGULHADA DIDI', ADX: 'ADX (14)', RSI: 'IFR (RSI 14)',
     TRIX: 'TRIX (9, 4)', STOCH: 'STOCH RSI', OBV: 'OBV',
 };
 
@@ -74,10 +74,10 @@ const MIN_MAIN = 12;
 const MIN_IND  = 6;
 
 const DEFAULTS: PaneSizes = {
-    mainH: 42,
-    indH:     { Didi: 12, ADX: 12, TRIX: 12, STOCH: 12, OBV: 12 },
+    mainH: 38,
+    indH:     { Didi: 9, ADX: 9, RSI: 9, TRIX: 9, STOCH: 9, OBV: 9 },
     splitLeftW: 55,
-    splitIndH: { Didi: 18, ADX: 18, TRIX: 18, STOCH: 18, OBV: 18 },
+    splitIndH: { Didi: 14, ADX: 14, RSI: 14, TRIX: 14, STOCH: 14, OBV: 14 },
 };
 
 function loadSizes(): PaneSizes {
@@ -296,6 +296,7 @@ const ProChart: React.FC<ChartProps> = ({
             bb:    calculateBollingerBands(data, 20, 2),
             didi:  calculateDidiIndex(data),
             adx:   calculateADX(data, 14),
+            rsi:   visibleIndicators.has('RSI')   ? calculateRSI(data, 14)                       : null,
             trix:  visibleIndicators.has('TRIX')  ? calculateTRIX(data, 9, 4)                    : null,
             stoch: visibleIndicators.has('STOCH') ? calculateStochasticRSI(data, 14, 14, 3, 3)   : null,
             obv:   visibleIndicators.has('OBV')   ? calculateOBV(data)                            : null,
@@ -467,8 +468,20 @@ const ProChart: React.FC<ChartProps> = ({
                 ...opts, xAxisIndex: ai, yAxisIndex: ai, symbol: 'none',
             });
             if (key === 'Didi' && ind.didi) {
-                add({ name: 'Short', type: 'line', data: ind.didi.rawShort, lineStyle: { color: C.CYAN,   width: 2 } });
-                add({ name: 'Long',  type: 'line', data: ind.didi.rawLong,  lineStyle: { color: C.PURPLE, width: 2 } });
+                // Use percentage-normalized values so the scale is readable (e.g. ±0.5% instead of ±1200 USDT)
+                const pctS = new Array(data.length).fill(null);
+                const pctL = new Array(data.length).fill(null);
+                (ind.didi.pctShort as any[]).forEach((pt: any) => { const i = timeMap.get(pt.time); if (i !== undefined) pctS[i] = pt.value; });
+                (ind.didi.pctLong  as any[]).forEach((pt: any) => { const i = timeMap.get(pt.time); if (i !== undefined) pctL[i] = pt.value; });
+                add({ name: 'Short', type: 'line', data: pctS, lineStyle: { color: C.CYAN,   width: 2 }, connectNulls: false });
+                add({ name: 'Long',  type: 'line', data: pctL, lineStyle: { color: C.PURPLE, width: 2 }, connectNulls: false });
+                add({ name: 'Zero',  type: 'line', data: new Array(data.length).fill(0), lineStyle: { type: 'dashed', color: '#555' } });
+            } else if (key === 'RSI' && ind.rsi) {
+                const rAlign = new Array(data.length).fill(null);
+                (ind.rsi as any[]).forEach((pt: any) => { const i = timeMap.get(pt.time); if (i !== undefined) rAlign[i] = pt.value; });
+                add({ name: 'RSI', type: 'line', data: rAlign, lineStyle: { color: '#ff4d6d', width: 2 }, connectNulls: false });
+                add({ name: '70', type: 'line', data: new Array(data.length).fill(70), lineStyle: { type: 'dashed', color: '#555' } });
+                add({ name: '30', type: 'line', data: new Array(data.length).fill(30), lineStyle: { type: 'dashed', color: '#555' } });
             } else if (key === 'ADX' && ind.adx) {
                 add({ name: 'ADX', type: 'line', data: ind.adx.rawAdx, lineStyle: { color: C.WHITE } });
                 add({ name: 'DI+', type: 'line', data: ind.adx.rawPdi, lineStyle: { color: C.UP,     width: 1 } });
@@ -522,7 +535,7 @@ const ProChart: React.FC<ChartProps> = ({
             const LW = sizes.splitLeftW;
             const RW = 100 - LW;
 
-            // Painel esquerdo — candles
+            // Painel esquerdo — candles (ocupa toda a altura disponível)
             addGrid(`1%`, `${RW + 1}%`, TOP, 100 - TOP - BOTTOM);
             addXAxis(true);
             addYAxis();
@@ -530,15 +543,20 @@ const ProChart: React.FC<ChartProps> = ({
             labels.push({ text: symbol.replace('USDT', ''), topPct: TOP + 0.5, leftPct: 1 });
             ai++;
 
-            // Handle vertical divisor
             handles.push({ id: 'vsplit', dir: 'v', posPct: LW });
 
-            // Painel direito — indicadores empilhados
-            // Cada indicador usa sua % absoluta dentro do painel (não normaliza).
-            // O usuário redimensiona e a soma pode divergir levemente de 100%.
+            // Normaliza alturas do painel direito para caber em [TOP, 100-BOTTOM]
+            const rAvail = 100 - TOP - BOTTOM;
+            const rGaps  = Math.max(0, activeInds.length - 1) * GAP;
+            const rForPanes = Math.max(rAvail - rGaps, activeInds.length * MIN_IND);
+            const rRaw   = activeInds.map(k => Math.max(MIN_IND, sizes.splitIndH[k] ?? 14));
+            const rRawTot = rRaw.reduce((a, b) => a + b, 0);
+            const rScale  = rRawTot > 0 ? rForPanes / rRawTot : 1;
+            const rNorm   = rRaw.map(h => h * rScale);
+
             let rTop = TOP;
             activeInds.forEach((key, i) => {
-                const h    = Math.max(MIN_IND, sizes.splitIndH[key] ?? 18);
+                const h      = rNorm[i];
                 const isLast = i === activeInds.length - 1;
                 addGrid(`${LW + 1}%`, `1%`, rTop, h);
                 addXAxis(isLast);
@@ -546,35 +564,40 @@ const ProChart: React.FC<ChartProps> = ({
                 pushIndSeries(key);
                 labels.push({ text: IND_LABEL[key], topPct: rTop + 0.5, leftPct: LW + 1 });
                 ai++;
-
                 if (!isLast) {
-                    handles.push({
-                        id: `ind-${key}`, dir: 'h',
-                        posPct: rTop + h + GAP / 2,
-                        leftClipPct: LW,
-                    });
+                    handles.push({ id: `ind-${key}`, dir: 'h', posPct: rTop + h + GAP / 2, leftClipPct: LW });
                 }
                 rTop += h + GAP;
             });
 
         } else {
             // ── STACKED: candles no topo, indicadores abaixo ─────────────────
-            const mainH = Math.max(MIN_MAIN, sizes.mainH);
-            addGrid(`2%`, `2%`, TOP, mainH);
+            // Normaliza todas as alturas para caber exatamente em [TOP, 100-BOTTOM]
+            const available  = 100 - TOP - BOTTOM;
+            const nGaps      = activeInds.length; // 1 gap após o main + 1 entre cada par de inds
+            const forPanes   = Math.max(available - nGaps * GAP, (1 + activeInds.length) * MIN_IND);
+            const rawMain    = Math.max(MIN_MAIN, sizes.mainH);
+            const rawIndsArr = activeInds.map(k => Math.max(MIN_IND, sizes.indH[k] ?? 9));
+            const rawTotal   = rawMain + rawIndsArr.reduce((a, b) => a + b, 0);
+            const scale      = rawTotal > 0 ? forPanes / rawTotal : 1;
+            const normMain   = rawMain * scale;
+            const normInds   = rawIndsArr.map(h => h * scale);
+
+            addGrid(`2%`, `2%`, TOP, normMain);
             addXAxis(activeInds.length === 0);
             addYAxis();
             pushMainSeries();
             labels.push({ text: symbol.replace('USDT', ''), topPct: TOP + 0.5, leftPct: 1.5 });
             ai++;
 
-            let top = TOP + mainH + GAP;
+            let top = TOP + normMain + GAP;
 
             if (activeInds.length > 0) {
-                handles.push({ id: 'main-ind', dir: 'h', posPct: TOP + mainH + GAP / 2 });
+                handles.push({ id: 'main-ind', dir: 'h', posPct: TOP + normMain + GAP / 2 });
             }
 
             activeInds.forEach((key, i) => {
-                const h      = Math.max(MIN_IND, sizes.indH[key] ?? 12);
+                const h      = normInds[i];
                 const isLast = i === activeInds.length - 1;
 
                 addGrid(`2%`, `2%`, top, h);

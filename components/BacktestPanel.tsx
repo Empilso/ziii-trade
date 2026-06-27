@@ -522,18 +522,11 @@ const BacktestPanel: React.FC<Props> = ({ symbol: defaultSymbol, watchlist = [],
         ['KIM_MASTER', 'BREAKOUT', 'SQUEEZE']
     );
     const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
-    const [showConfig, setShowConfig] = useState(true);
+    const [showConfig, setShowConfig] = useState(false);
     const [labMode, setLabMode] = useState<'INDIVIDUAL' | 'CONFLUENCE' | 'BATCH'>('CONFLUENCE');
     const [lookback, setLookback] = useState(3);
     const [strategyParams, setStrategyParams] = useState<Partial<Record<StrategyType, Partial<StrategyParams>>>>({});
     const [expandedParamsId, setExpandedParamsId] = useState<StrategyType | null>(null);
-    const [indicatorTab, setIndicatorTab] = useState<IndicatorTab>('ALL');
-
-    const strategyIndicatorCount = useMemo(() => {
-        const map = new Map<string, number>();
-        for (const s of STRATEGY_LIST) map.set(s.id, s.indicators.length);
-        return map;
-    }, []);
 
     const updateParam = (id: StrategyType, key: keyof StrategyParams, val: number) =>
         setStrategyParams(prev => ({ ...prev, [id]: { ...prev[id], [key]: val } }));
@@ -564,17 +557,6 @@ const BacktestPanel: React.FC<Props> = ({ symbol: defaultSymbol, watchlist = [],
 
     const highResults = useMemo(() => results.filter(r => r.reliability === 'HIGH' || r.reliability === 'MEDIUM'), [results]);
     const insufficientCount = useMemo(() => results.filter(r => r.reliability === 'INSUFFICIENT').length, [results]);
-
-    const filteredResults = useMemo(() => {
-        if (indicatorTab === 'ALL') return results;
-        return results.filter(r => {
-            const count = strategyIndicatorCount.get(r.strategyId) ?? 0;
-            if (indicatorTab === '1') return count <= 1;
-            if (indicatorTab === '2') return count === 2;
-            if (indicatorTab === '3+') return count >= 3;
-            return true;
-        });
-    }, [results, indicatorTab, strategyIndicatorCount]);
 
     return (
         <div className="flex-1 min-h-0 flex flex-col text-text bg-bg-panel">
@@ -616,17 +598,6 @@ const BacktestPanel: React.FC<Props> = ({ symbol: defaultSymbol, watchlist = [],
                             🔍 Varrer
                         </button>
                     </div>
-                    {labMode === 'BATCH' && (
-                        <div className="mt-1.5 text-[11px] text-text-muted bg-bg-surface rounded-lg px-2.5 py-2 border border-border-strong">
-                            Testa as estratégias e TFs selecionados em <strong className="text-cyan">{watchlist.length} moedas</strong> do watchlist. Mostra as melhores combinações em ranking.
-                        </div>
-                    )}
-                    {labMode === 'CONFLUENCE' && (
-                        <div className="mt-1.5 text-[11px] text-text-muted bg-bg-surface rounded-lg px-2.5 py-2 border border-border-strong">
-                            Entra <strong className="text-accent">somente</strong> quando todas as estratégias selecionadas concordam na mesma direção dentro de <strong className="text-accent">{lookback}</strong> candle{lookback > 1 ? 's' : ''}.
-                            Selecione 2 ou mais estratégias abaixo.
-                        </div>
-                    )}
                 </div>
 
                 {/* Run button — sempre visível */}
@@ -719,9 +690,6 @@ const BacktestPanel: React.FC<Props> = ({ symbol: defaultSymbol, watchlist = [],
                             </div>
                         </div>
 
-                        {/* Coverage table */}
-                        <CoverageTable timeframes={selectedTFs} limit={candleLimit} />
-
                         {/* Timeframes */}
                         <div>
                             <label className="text-[12px] text-text-muted uppercase tracking-wide font-bold block mb-1.5">Timeframes</label>
@@ -765,131 +733,38 @@ const BacktestPanel: React.FC<Props> = ({ symbol: defaultSymbol, watchlist = [],
                             </div>
                         )}
 
-                        {/* Strategies */}
+                        {/* Estratégias — chips compactos */}
                         <div>
                             <div className="flex items-center justify-between mb-1.5">
-                                <label className="text-[12px] text-text-muted uppercase tracking-wide font-bold">
-                                    {labMode === 'CONFLUENCE' ? 'Estratégias a Combinar (mín. 2)' : 'Estratégias'}
+                                <label className="text-[11px] text-text-dim uppercase tracking-wide font-black">
+                                    {labMode === 'CONFLUENCE' ? `Estratégias (mín. 2) — ${selectedStrategies.length} selecionadas` : `Estratégias — ${selectedStrategies.length} selecionadas`}
                                 </label>
                                 <button
                                     onClick={() => setSelectedStrategies(
                                         selectedStrategies.length === STRATEGY_LIST.length ? [] : STRATEGY_LIST.map(s => s.id)
                                     )}
-                                    className="text-[12px] text-accent hover:underline"
+                                    className="text-[10px] text-accent hover:underline font-black"
                                 >
-                                    {selectedStrategies.length === STRATEGY_LIST.length ? 'desmarcar todas' : 'marcar todas'}
+                                    {selectedStrategies.length === STRATEGY_LIST.length ? 'desmarcar' : 'todas'}
                                 </button>
                             </div>
-                            <div className="flex flex-col gap-1.5">
+                            <div className="flex flex-wrap gap-1.5">
                                 {STRATEGY_LIST.map(s => {
                                     const sel = selectedStrategies.includes(s.id);
-                                    const hasParams = !!s.defaultParams;
-                                    const paramsOpen = expandedParamsId === s.id && sel && hasParams;
-                                    const customP = strategyParams[s.id] ?? {};
-                                    const merged = { ...KIM_DEFAULTS, ...s.defaultParams, ...customP };
                                     return (
-                                        <div key={s.id} className="flex flex-col">
-                                            <div className={`flex items-start gap-2.5 p-2.5 rounded-lg border text-left transition-colors cursor-pointer ${sel ? 'border-[#C6FF00]/40 bg-[#C6FF00]/5' : 'border-border-strong bg-bg-surface hover:border-border-focus'}`}
-                                                onClick={() => toggleStrategy(s.id)}>
-                                                <div className={`w-4 h-4 rounded border shrink-0 mt-0.5 flex items-center justify-center ${sel ? 'border-[#C6FF00] bg-[#C6FF00]' : 'border-[#787b86]'}`}>
-                                                    {sel && (
-                                                        <svg className="w-2.5 h-2.5 text-black" fill="currentColor" viewBox="0 0 20 20">
-                                                            <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
-                                                        </svg>
-                                                    )}
-                                                </div>
-                                                <div className="flex-1 min-w-0">
-                                                    <div className="text-[11px] font-bold text-text-bright leading-tight">{s.name}</div>
-                                                    <div className="text-[11px] text-text-muted leading-snug mt-0.5">{s.description}</div>
-                                                </div>
-                                                {sel && hasParams && (
-                                                    <button
-                                                        onClick={e => { e.stopPropagation(); setExpandedParamsId(paramsOpen ? null : s.id); }}
-                                                        className="shrink-0 text-[11px] px-1.5 py-0.5 rounded border border-[#C6FF00]/40 text-accent hover:bg-[#C6FF00]/10 font-bold transition-colors"
-                                                        title="Editar parâmetros"
-                                                    >
-                                                        ⚙
-                                                    </button>
-                                                )}
-                                            </div>
-                                            {paramsOpen && s.defaultParams && (
-                                                <div className="ml-6 mt-0.5 p-2.5 bg-bg border border-[#C6FF00]/20 rounded-lg text-[11px]">
-                                                    <div className="text-accent font-black uppercase tracking-widest mb-2">Parâmetros — calibração Kim</div>
-                                                    <div className="grid grid-cols-2 gap-2">
-                                                        {'adxPeriod' in s.defaultParams && (
-                                                            <label className="flex flex-col gap-0.5">
-                                                                <span className="text-text-muted">ADX (períodos)</span>
-                                                                <input type="number" min={3} max={50} value={merged.adxPeriod}
-                                                                    onChange={e => updateParam(s.id, 'adxPeriod', +e.target.value)}
-                                                                    className="bg-bg-surface border border-border-strong rounded px-2 py-1 text-text-bright outline-none focus:border-[#C6FF00] w-full" />
-                                                            </label>
-                                                        )}
-                                                        {'bbPeriod' in s.defaultParams && (
-                                                            <label className="flex flex-col gap-0.5">
-                                                                <span className="text-text-muted">BB (períodos)</span>
-                                                                <input type="number" min={3} max={50} value={merged.bbPeriod}
-                                                                    onChange={e => updateParam(s.id, 'bbPeriod', +e.target.value)}
-                                                                    className="bg-bg-surface border border-border-strong rounded px-2 py-1 text-text-bright outline-none focus:border-[#C6FF00] w-full" />
-                                                            </label>
-                                                        )}
-                                                        {'bbDev' in s.defaultParams && (
-                                                            <label className="flex flex-col gap-0.5">
-                                                                <span className="text-text-muted">BB (desvio)</span>
-                                                                <input type="number" min={0.5} max={5} step={0.5} value={merged.bbDev}
-                                                                    onChange={e => updateParam(s.id, 'bbDev', +e.target.value)}
-                                                                    className="bg-bg-surface border border-border-strong rounded px-2 py-1 text-text-bright outline-none focus:border-[#C6FF00] w-full" />
-                                                            </label>
-                                                        )}
-                                                        {'trixPeriod' in s.defaultParams && (
-                                                            <label className="flex flex-col gap-0.5">
-                                                                <span className="text-text-muted">TRIX (períodos)</span>
-                                                                <input type="number" min={3} max={50} value={merged.trixPeriod}
-                                                                    onChange={e => updateParam(s.id, 'trixPeriod', +e.target.value)}
-                                                                    className="bg-bg-surface border border-border-strong rounded px-2 py-1 text-text-bright outline-none focus:border-[#C6FF00] w-full" />
-                                                            </label>
-                                                        )}
-                                                        {'trixSignal' in s.defaultParams && (
-                                                            <label className="flex flex-col gap-0.5">
-                                                                <span className="text-text-muted">TRIX (signal)</span>
-                                                                <input type="number" min={2} max={20} value={merged.trixSignal}
-                                                                    onChange={e => updateParam(s.id, 'trixSignal', +e.target.value)}
-                                                                    className="bg-bg-surface border border-border-strong rounded px-2 py-1 text-text-bright outline-none focus:border-[#C6FF00] w-full" />
-                                                            </label>
-                                                        )}
-                                                        {'rsiPeriod' in s.defaultParams && (
-                                                            <label className="flex flex-col gap-0.5">
-                                                                <span className="text-text-muted">IFR (períodos)</span>
-                                                                <input type="number" min={2} max={50} value={merged.rsiPeriod}
-                                                                    onChange={e => updateParam(s.id, 'rsiPeriod', +e.target.value)}
-                                                                    className="bg-bg-surface border border-border-strong rounded px-2 py-1 text-text-bright outline-none focus:border-[#C6FF00] w-full" />
-                                                            </label>
-                                                        )}
-                                                        {'stochPeriod' in s.defaultParams && (
-                                                            <label className="flex flex-col gap-0.5">
-                                                                <span className="text-text-muted">Estoc. (períodos)</span>
-                                                                <input type="number" min={3} max={30} value={merged.stochPeriod}
-                                                                    onChange={e => updateParam(s.id, 'stochPeriod', +e.target.value)}
-                                                                    className="bg-bg-surface border border-border-strong rounded px-2 py-1 text-text-bright outline-none focus:border-[#C6FF00] w-full" />
-                                                            </label>
-                                                        )}
-                                                        {'stochSmooth' in s.defaultParams && (
-                                                            <label className="flex flex-col gap-0.5">
-                                                                <span className="text-text-muted">Estoc. (suaviz.)</span>
-                                                                <input type="number" min={1} max={10} value={merged.stochSmooth}
-                                                                    onChange={e => updateParam(s.id, 'stochSmooth', +e.target.value)}
-                                                                    className="bg-bg-surface border border-border-strong rounded px-2 py-1 text-text-bright outline-none focus:border-[#C6FF00] w-full" />
-                                                            </label>
-                                                        )}
-                                                    </div>
-                                                    <button
-                                                        onClick={() => setStrategyParams(prev => { const n = { ...prev }; delete n[s.id]; return n; })}
-                                                        className="mt-2 text-[11px] text-text-muted hover:text-red transition-colors"
-                                                    >
-                                                        Restaurar defaults Kim
-                                                    </button>
-                                                </div>
-                                            )}
-                                        </div>
+                                        <button
+                                            key={s.id}
+                                            onClick={() => toggleStrategy(s.id)}
+                                            className="px-2.5 py-1 rounded-lg text-[10px] font-black uppercase transition-all"
+                                            style={{
+                                                background: sel ? 'rgba(198,255,0,0.15)' : 'rgba(255,255,255,0.04)',
+                                                color:      sel ? '#C6FF00' : 'var(--text-dim)',
+                                                border:     `1px solid ${sel ? 'rgba(198,255,0,0.40)' : 'rgba(255,255,255,0.08)'}`,
+                                            }}
+                                            title={s.description}
+                                        >
+                                            {s.name}
+                                        </button>
                                     );
                                 })}
                             </div>
@@ -911,29 +786,12 @@ const BacktestPanel: React.FC<Props> = ({ symbol: defaultSymbol, watchlist = [],
                                 <span className="text-red">{insufficientCount} inválidos</span>
                             )}
                         </div>
-                        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar mb-2">
-                            <span className="text-[11px] text-text-muted whitespace-nowrap shrink-0">Ordenar:</span>
+                        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                            <span className="text-[10px] text-text-dim font-black uppercase shrink-0">Ordenar:</span>
                             {SORT_OPTIONS.map(o => (
                                 <button key={o.key} onClick={() => applySort(o.key)}
-                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap transition-colors ${sortKey === o.key ? 'bg-[#C6FF00] text-black' : 'bg-bg-active text-text-muted hover:text-text-bright'}`}>
+                                    className={`px-2 py-0.5 rounded text-[10px] font-black whitespace-nowrap transition-colors ${sortKey === o.key ? 'bg-[#C6FF00] text-black' : 'bg-bg-active text-text-dim hover:text-text-bright'}`}>
                                     {o.label}
-                                </button>
-                            ))}
-                        </div>
-                        {/* Indicator count tabs */}
-                        <div className="flex rounded-lg overflow-hidden border border-border-strong text-[11px] font-bold">
-                            {([
-                                { key: 'ALL' as IndicatorTab,  label: 'Todos' },
-                                { key: '1'   as IndicatorTab,  label: '≤1 Indicador' },
-                                { key: '2'   as IndicatorTab,  label: '2 Indicadores' },
-                                { key: '3+'  as IndicatorTab,  label: '3+ Indicadores' },
-                            ] as { key: IndicatorTab; label: string }[]).map(t => (
-                                <button
-                                    key={t.key}
-                                    onClick={() => setIndicatorTab(t.key)}
-                                    className={`flex-1 py-1.5 transition-colors whitespace-nowrap ${indicatorTab === t.key ? 'bg-[#C6FF00] text-black' : 'bg-bg-surface text-text-muted hover:text-text-bright'}`}
-                                >
-                                    {t.label}
                                 </button>
                             ))}
                         </div>
@@ -955,13 +813,7 @@ const BacktestPanel: React.FC<Props> = ({ symbol: defaultSymbol, watchlist = [],
                             </div>
                         )}
 
-                        {results.length > 0 && filteredResults.length === 0 && (
-                            <div className="text-center py-8 text-[11px] text-text-muted">
-                                Nenhum resultado para este filtro.
-                            </div>
-                        )}
-
-                        {filteredResults.map((r, i) => (
+                        {results.map((r, i) => (
                             <React.Fragment key={`${r.strategyId}-${r.timeframe}`}>
                                 <ResultCard
                                     r={r}

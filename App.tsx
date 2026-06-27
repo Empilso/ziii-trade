@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Chart from './components/Chart';
 import ProChart from './components/ProChart';
+import MTFMiniChart from './components/MTFMiniChart';
 import ExchangeSelector, { ExchangeBadge } from './components/ExchangeSelector';
 import CandleTimer from './components/CandleTimer';
 import { InfoIcon } from './components/Tooltip';
@@ -26,6 +27,7 @@ import { usePullbackScanner } from './hooks/usePullbackScanner';
 import type { PullbackSignal } from './hooks/usePullbackScanner';
 import { useMasterScanner } from './hooks/useMasterScanner';
 import type { MasterSignal, MasterBadge, TFResult, TFIndicatorDetail, MasterIndicatorFilter } from './hooks/useMasterScanner';
+import { useMarketCapRanks } from './hooks/useMarketCapRanks';
 import { useLiquidations } from './hooks/useLiquidations';
 import { useChampionTrades } from './hooks/useChampionTrades';
 import type { ChampionChartMarker } from './components/Chart';
@@ -46,7 +48,7 @@ import type { SwingLevel } from './components/Chart';
 type MarketType = 'CRYPTO' | 'B3';
 type WatchlistFilter = 'ALL' | 'GAINERS' | 'LOSERS' | 'VOL' | 'AI' | 'DEFI' | 'L1' | 'GAMING' | 'MEME';
 type ChartType = 'TV' | 'QUANT';
-type SidebarTab = 'MARKET' | 'VOLUME' | 'TRADES' | 'BACKTEST' | 'INTEL' | 'PULLBACK' | 'MASTER' | 'CHAMPION' | 'CORR';
+type SidebarTab = 'MARKET' | 'VOLUME' | 'TRADES' | 'BACKTEST' | 'INTEL' | 'PULLBACK' | 'MASTER' | 'CHAMPION' | 'CORR' | 'BOUNCES';
 
 interface ChartTab {
     id: string;
@@ -156,6 +158,8 @@ const App: React.FC = () => {
     const [mobileTab, setMobileTab] = useState<'CHART' | 'LIST' | 'SETTINGS'>('CHART');
     const [chartType, setChartType] = useLocalStorage<ChartType>('ziii_chartType', 'TV');
     const [chartSplitView, setChartSplitView] = useState(false);
+    const [mtfLayout, setMtfLayout] = useState(false);
+    const [mtfTFs, setMtfTFs] = useLocalStorage<[string, string, string]>('ziii_mtf_tfs', ['15m', '1h', '4h']);
     const [visibleIndicatorsArr, setVisibleIndicatorsArr] = useLocalStorage<string[]>('ziii_indicators', ['Didi', 'ADX', 'BB', 'EMA20']);
     const visibleIndicators = useMemo(() => new Set(visibleIndicatorsArr), [visibleIndicatorsArr]);
     const setVisibleIndicators = useCallback((s: Set<string>) => setVisibleIndicatorsArr(Array.from(s)), [setVisibleIndicatorsArr]);
@@ -182,6 +186,7 @@ const App: React.FC = () => {
     const [indBtnPos, setIndBtnPos] = useState<{ left: number; bottom: number } | null>(null);
     const prevSidebarTabRef = useRef<SidebarTab>('MARKET');
     const [showTradeLines, setShowTradeLines] = useState(true);
+    const [showTradeHistory, setShowTradeHistory] = useState(true);
     const [quickSearchVisible, setQuickSearchVisible] = useState(false);
     const [quickSearchTerm, setQuickSearchTerm] = useState('');
     const quickSearchInputRef = useRef<HTMLInputElement>(null);
@@ -275,6 +280,9 @@ const App: React.FC = () => {
     const [masterMinConvergence, setMasterMinConvergence] = useLocalStorage<2 | 3 | 4>('ziii_masterConv', 2);
     const [masterCombineVolume, setMasterCombineVolume] = useLocalStorage<boolean>('ziii_masterVol', true);
     const [masterPullbackBand, setMasterPullbackBand] = useLocalStorage<boolean>('ziii_masterPB', false);
+    const [masterMinVolM, setMasterMinVolM] = useLocalStorage<number>('ziii_masterMinVol', 0);
+    const [masterTopN, setMasterTopN] = useLocalStorage<number>('ziii_masterTopN', 0);
+    const { ranks: mktCapRanks, loading: mktCapLoading, error: mktCapError, lastUpdated: mktCapUpdated, filterTopN, getMarketCap, refresh: refreshMktCap } = useMarketCapRanks();
 
     interface MasterPresetConfig {
         conv: 2 | 3 | 4; vol: boolean; bb: boolean; minRvol: number;
@@ -309,6 +317,22 @@ const App: React.FC = () => {
         setMasterPresets({ ...masterPresets, [editingPresetId]: presetEditDraft });
         closePresetEdit();
     };
+    const filterMasterByVol = (syms: { symbol: string }[]) => {
+        const minUsdt = masterMinVolM * 1_000_000;
+        let result = syms;
+        if (minUsdt > 0) {
+            result = result.filter(item => {
+                const wl = watchlist.find(w => w.symbol === item.symbol);
+                if (!wl) return true;
+                return parseFloat(wl.quoteVolume) >= minUsdt;
+            });
+        }
+        if (masterTopN > 0) {
+            result = filterTopN(result, masterTopN);
+        }
+        return result;
+    };
+
     const [masterViewMode, setMasterViewMode] = useLocalStorage<'LIST' | 'MATRIX' | 'SWING' | 'CANDLE'>('ziii_masterView', 'LIST');
     const [masterSwingCombine, setMasterSwingCombine] = useState(false);
     const [masterExpanded, setMasterExpanded] = useState<Set<string>>(new Set());
@@ -753,7 +777,7 @@ const App: React.FC = () => {
                         rsiBuyMax: saved.rsiBuyMax, rsiSellMin: saved.rsiSellMin,
                         minRvolConv: saved.minRvolConv,
                     };
-                    runMaster(watchlist, defaultCapital, saved.conv, saved.vol, saved.bb, saved.minRvol, filters);
+                    runMaster(filterMasterByVol(watchlist), defaultCapital, saved.conv, saved.vol, saved.bb, saved.minRvol, filters);
                     closePresetEdit();
                 };
                 return (
@@ -983,8 +1007,25 @@ const App: React.FC = () => {
                                 <div className="flex items-baseline gap-2">
                                     <span className="font-mono font-black" style={{ fontSize: 22, letterSpacing: '-0.01em' }}>{activeTab.symbol.replace('USDT', '')}</span>
                                     <span className="font-semibold" style={{ fontSize: 'var(--t-meta)', color: 'var(--text-dim)' }}>/USDT</span>
+                                    {(() => {
+                                        const mc = getMarketCap(activeTab.symbol.replace('USDT', ''));
+                                        if (!mc) return null;
+                                        return (
+                                            <span title={`Market Cap: $${formatMarketCap(mc.marketCapUsd)}`}
+                                                style={{ fontSize: 10, fontWeight: 800, color: 'var(--accent)', border: '1px solid var(--accent-line)', borderRadius: 4, padding: '1px 5px', letterSpacing: '0.04em', lineHeight: 1.4 }}>
+                                                #{mc.rank}
+                                            </span>
+                                        );
+                                    })()}
                                 </div>
-                                <span className="cap">binance spot+perp</span>
+                                <div className="flex items-center gap-2">
+                                    <span className="cap">binance spot+perp</span>
+                                    {(() => {
+                                        const mc = getMarketCap(activeTab.symbol.replace('USDT', ''));
+                                        if (!mc) return null;
+                                        return <span className="cap" style={{ color: 'var(--text-dim)' }}>MCap {formatMarketCap(mc.marketCapUsd)}</span>;
+                                    })()}
+                                </div>
                             </div>
                             <div className="flex flex-col items-end gap-1">
                                 <span className="font-mono tabular-nums font-bold" style={{ fontSize: 'var(--t-hero)', color: priceColor, textShadow: ch >= 0 ? '0 0 18px var(--accent-soft)' : 'none', letterSpacing: '-0.02em' }}>
@@ -1337,6 +1378,32 @@ const App: React.FC = () => {
                                             </span>
                                         )}
                                     </button>
+
+                                    {/* TOGGLE HISTÓRICO DE TRADES */}
+                                    {closedTrades.length > 0 && (
+                                        <button
+                                            onClick={() => setShowTradeHistory(v => !v)}
+                                            title={showTradeHistory ? 'Ocultar histórico de operações' : 'Mostrar histórico de operações'}
+                                            className="flex items-center gap-1 px-2 py-1 rounded border transition-all shrink-0"
+                                            style={{
+                                                fontSize: 'var(--t-cap)',
+                                                fontWeight: 700,
+                                                borderColor: showTradeHistory ? 'rgba(198,255,0,0.4)' : 'var(--border)',
+                                                background: showTradeHistory ? 'rgba(198,255,0,0.08)' : 'transparent',
+                                                color: showTradeHistory ? 'var(--accent)' : 'var(--text-dim)',
+                                            }}>
+                                            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                                                {showTradeHistory
+                                                    ? <><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-3.51"/></>
+                                                    : <><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></>}
+                                            </svg>
+                                            <span className="hidden sm:inline uppercase tracking-wide">HIST</span>
+                                            <span className="rounded-full text-[11px] font-black w-3.5 h-3.5 flex items-center justify-center leading-none"
+                                                style={{ background: showTradeHistory ? 'var(--accent)' : 'var(--bg-active)', color: showTradeHistory ? '#000' : 'var(--text-dim)' }}>
+                                                {closedTrades.length > 9 ? '9+' : closedTrades.length}
+                                            </span>
+                                        </button>
+                                    )}
                                 </div>
 
                                 <div className="flex items-center gap-2 pl-2 border-l border-border shrink-0">
@@ -1361,14 +1428,27 @@ const App: React.FC = () => {
                                             </button>
                                         </>
                                     )}
+                                    {/* Layout: Split (indicadores) */}
                                     <button
-                                        onClick={() => setChartSplitView(v => !v)}
-                                        title="Split view"
+                                        onClick={() => { setChartSplitView(v => !v); setMtfLayout(false); }}
+                                        title="Split view — gráfico + indicadores"
                                         className="p-1.5 rounded transition-colors border"
-                                        style={{ color: chartSplitView ? 'var(--accent)' : 'var(--text-muted)', borderColor: chartSplitView ? 'var(--accent-line)' : 'transparent', background: chartSplitView ? 'var(--accent-soft)' : 'transparent' }}>
+                                        style={{ color: chartSplitView && !mtfLayout ? 'var(--accent)' : 'var(--text-muted)', borderColor: chartSplitView && !mtfLayout ? 'var(--accent-line)' : 'transparent', background: chartSplitView && !mtfLayout ? 'var(--accent-soft)' : 'transparent' }}>
                                         <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 3H5a2 2 0 00-2 2v14a2 2 0 002 2h4M15 3h4a2 2 0 012 2v14a2 2 0 01-2 2h-4M12 3v18" />
                                         </svg>
+                                    </button>
+                                    {/* Layout: 3 Timeframes (ativa splitView automaticamente) */}
+                                    <button
+                                        onClick={() => {
+                                            const next = !mtfLayout;
+                                            setMtfLayout(next);
+                                            setChartSplitView(next); // 3TF sempre usa split
+                                        }}
+                                        title="Multi-Timeframe — 3 TFs à esquerda + indicadores à direita"
+                                        className="p-1.5 rounded transition-colors border text-[11px] font-black"
+                                        style={{ color: mtfLayout ? '#c084fc' : 'var(--text-muted)', borderColor: mtfLayout ? 'rgba(192,132,252,0.4)' : 'transparent', background: mtfLayout ? 'rgba(192,132,252,0.12)' : 'transparent' }}>
+                                        3TF
                                     </button>
                                     <button
                                         onClick={() => setShowLiquidations(v => !v)}
@@ -1382,21 +1462,28 @@ const App: React.FC = () => {
                             {/* CHART */}
                             <div className="flex-1 relative bg-bg overflow-hidden">
                                 {chartType === 'TV' ? (
-                                        <Chart
-                                            symbol={activeTab.symbol}
-                                            interval={activeTab.interval}
-                                            visibleIndicators={visibleIndicators}
-                                            onSignalsUpdate={setLiveSignals}
-                                            onPriceUpdate={(p) => { setCurrentPrice(p); updateSignalPrice(activeTab.symbol, p); }}
-                                            openTrades={openTrades}
-                                            closedTrades={closedTrades}
-                                            onUpdateTrade={updateSLTP}
-                                            splitView={chartSplitView}
-                                            focusTimestamp={focusTimestamp}
-                                            championMarkers={championMarkers}
-                                            showTradeLines={showTradeLines}
-                                            swingLevels={swingLevels}
-                                        />
+                                    <Chart
+                                        symbol={activeTab.symbol}
+                                        interval={activeTab.interval}
+                                        visibleIndicators={visibleIndicators}
+                                        onSignalsUpdate={setLiveSignals}
+                                        onPriceUpdate={(p) => { setCurrentPrice(p); updateSignalPrice(activeTab.symbol, p); }}
+                                        openTrades={openTrades}
+                                        closedTrades={showTradeHistory ? closedTrades : []}
+                                        onUpdateTrade={updateSLTP}
+                                        splitView={chartSplitView}
+                                        focusTimestamp={focusTimestamp}
+                                        championMarkers={championMarkers}
+                                        showTradeLines={showTradeLines}
+                                        swingLevels={swingLevels}
+                                        mtfMode={mtfLayout}
+                                        mtfTFs={mtfTFs}
+                                        onMtfTFChange={(i, tf) => {
+                                            const next = [...mtfTFs] as [string, string, string];
+                                            next[i] = tf;
+                                            setMtfTFs(next);
+                                        }}
+                                    />
                                 ) : (
                                     <ProChart
                                         symbol={activeTab.symbol}
@@ -1407,7 +1494,7 @@ const App: React.FC = () => {
                                         splitView={chartSplitView}
                                         liquidations={showLiquidations ? getEventsForSymbol(activeTab.symbol) : []}
                                         openTrades={openTrades}
-                                        closedTrades={closedTrades}
+                                        closedTrades={showTradeHistory ? closedTrades : []}
                                     />
                                 )}
                             </div>
@@ -1488,6 +1575,7 @@ const App: React.FC = () => {
                                     { id: 'MARKET',   label: t('nav.watchlist'), color: 'var(--blue)' },
                                     { id: 'PULLBACK', label: t('nav.setup'),      color: 'var(--amber)' },
                                     { id: 'MASTER',   label: t('nav.master'),    color: 'var(--purple)' },
+                                    { id: 'BOUNCES',  label: 'CUDIMUSKITO',      color: '#c084fc' },
                                     { id: 'TRADES',   label: t('nav.trades'),    color: 'var(--green)', badge: openTrades.length },
                                     { id: 'CORR',     label: t('nav.corr'),      color: 'var(--accent)' },
                                     { id: 'VOLUME',   label: t('nav.volume'),    color: 'var(--text)' },
@@ -1840,9 +1928,10 @@ const App: React.FC = () => {
                                                             minRvolConv: cfg.minRvolConv,
                                                         } : undefined;
                                                         const symbols = scanMarketSymbols[JSON.stringify(masterScanMarket)];
-                                                        const src = (symbols && symbols.length > 0)
+                                                        const rawSrc = (symbols && symbols.length > 0)
                                                             ? symbols.map(s => ({ symbol: s }))
                                                             : watchlist;
+                                                        const src = filterMasterByVol(rawSrc);
                                                         runMaster(src, defaultCapital, masterMinConvergence, masterCombineVolume, masterPullbackBand, cfg?.minRvol ?? 2.5, filters);
                                                     }}
                                                     className={`text-[11px] font-black uppercase px-2.5 py-1 rounded transition-all duration-200 shrink-0 ${isMasterRunning ? 'bg-[#F23645] text-white animate-pulse' : 'bg-[#E040FB] text-white hover:bg-[#f062ff]'}`}
@@ -1865,6 +1954,79 @@ const App: React.FC = () => {
                                                 disabled={isMasterRunning}
                                                 className="mb-1.5"
                                             />
+
+                                            {/* Filtros de qualidade: Mkt Cap (CoinGecko) + Vol 24h */}
+                                            {(() => {
+                                                const symbols = scanMarketSymbols[JSON.stringify(masterScanMarket)];
+                                                const rawSrc = (symbols && symbols.length > 0) ? symbols.map(s => ({ symbol: s })) : watchlist;
+                                                const totalPairs = rawSrc.length;
+                                                const filteredPairs = filterMasterByVol(rawSrc).length;
+                                                const anyFilter = masterTopN > 0 || masterMinVolM > 0;
+                                                const TOP_N_OPTIONS = [
+                                                    { label: 'OFF', value: 0 },
+                                                    { label: 'Top 50', value: 50 },
+                                                    { label: 'Top 100', value: 100 },
+                                                    { label: 'Top 200', value: 200 },
+                                                    { label: 'Top 500', value: 500 },
+                                                ];
+                                                const mktCapAge = mktCapUpdated
+                                                    ? Math.round((Date.now() - mktCapUpdated) / 60000)
+                                                    : null;
+                                                return (
+                                                    <div className="mb-1.5 px-0.5 flex flex-col gap-1">
+                                                        {/* Linha 1: Mkt Cap (CoinGecko) */}
+                                                        <div className="flex items-center gap-1.5">
+                                                            <span className="text-[10px] font-black uppercase shrink-0 w-14" style={{ color: 'var(--text-dim)' }}>Mkt Cap</span>
+                                                            <div className="flex gap-1 flex-1 flex-wrap">
+                                                                {TOP_N_OPTIONS.map(opt => (
+                                                                    <button
+                                                                        key={opt.value}
+                                                                        onClick={() => setMasterTopN(opt.value)}
+                                                                        disabled={isMasterRunning || (opt.value > 0 && mktCapRanks.length === 0)}
+                                                                        className="px-1.5 py-0.5 rounded text-[10px] font-black uppercase transition-all border"
+                                                                        style={{
+                                                                            background: masterTopN === opt.value ? '#E040FB' : 'transparent',
+                                                                            color: masterTopN === opt.value ? '#000' : 'var(--text-dim)',
+                                                                            borderColor: masterTopN === opt.value ? '#E040FB' : 'var(--border)',
+                                                                        }}
+                                                                    >{opt.label}</button>
+                                                                ))}
+                                                            </div>
+                                                            {/* Status CoinGecko */}
+                                                            {mktCapLoading ? (
+                                                                <span className="text-[10px] animate-pulse shrink-0" style={{ color: '#E040FB' }}>carregando…</span>
+                                                            ) : mktCapError ? (
+                                                                <button onClick={() => refreshMktCap()} className="text-[10px] shrink-0" style={{ color: '#F23645' }} title={mktCapError}>↻ erro</button>
+                                                            ) : mktCapRanks.length > 0 ? (
+                                                                <button onClick={() => refreshMktCap()} title={`Atualizado há ${mktCapAge}min — clique para forçar`} className="text-[10px] shrink-0 hover:opacity-70" style={{ color: 'var(--text-muted)' }}>
+                                                                    {mktCapAge !== null && mktCapAge < 60 ? `${mktCapAge}min` : '↻'}
+                                                                </button>
+                                                            ) : null}
+                                                        </div>
+                                                        {/* Linha 2: Vol mín 24h */}
+                                                        <div className="flex items-center gap-1.5">
+                                                            <span className="text-[10px] font-black uppercase shrink-0 w-14" style={{ color: 'var(--text-dim)' }}>Vol 24h</span>
+                                                            <input
+                                                                type="range" min={0} max={500} step={10}
+                                                                value={masterMinVolM}
+                                                                onChange={e => setMasterMinVolM(Number(e.target.value))}
+                                                                className="flex-1 h-1"
+                                                                style={{ accentColor: '#E040FB' }}
+                                                                disabled={isMasterRunning}
+                                                            />
+                                                            <span className="text-[10px] font-mono font-black shrink-0 w-10 text-right" style={{ color: '#E040FB' }}>
+                                                                {masterMinVolM > 0 ? `$${masterMinVolM}M` : 'OFF'}
+                                                            </span>
+                                                        </div>
+                                                        {/* Contagem pares após filtros */}
+                                                        {anyFilter && totalPairs > 0 && (
+                                                            <div className="text-[10px] font-mono text-right" style={{ color: 'var(--text-muted)' }}>
+                                                                {totalPairs} pares → <span style={{ color: '#C6FF00' }} className="font-black">{filteredPairs}</span> após filtros
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                );
+                                            })()}
 
                                             {/* Row 2: preset strategy buttons */}
                                             {(() => {
@@ -1950,8 +2112,8 @@ const App: React.FC = () => {
                                             </div>
                                         )}
 
-                                        {/* Status log */}
-                                        {(isMasterRunning || masterLog) && (
+                                        {/* Status log — só mostra para modos MESTRE (não CP que tem seu próprio scanner) */}
+                                        {masterViewMode !== 'CANDLE' && (isMasterRunning || masterLog) && (
                                             <div className="px-3 py-1.5 border-b border-border bg-bg flex items-center gap-2">
                                                 <span className="w-1 h-1 bg-tvBlue rounded-full animate-ping"></span>
                                                 <span className="text-[11px] text-text-muted font-mono font-bold uppercase tracking-tight overflow-hidden text-ellipsis whitespace-nowrap">
@@ -1962,7 +2124,15 @@ const App: React.FC = () => {
 
                                         {/* Resultados */}
                                         <div className="flex-1 overflow-y-auto custom-scrollbar">
-                                            {masterSignals.length === 0 ? (
+                                            {/* CP é independente — não precisa do MESTRE scan para funcionar */}
+                                            {masterViewMode === 'CANDLE' ? (
+                                                <div className="flex flex-col h-full min-h-0">
+                                                    <CandlePatternPanel
+                                                        onSelectSymbol={(symbol, tf) => handleOpenSymbol(symbol, tf)}
+                                                        onAddTrade={(symbol, direction, price, tf, score) => addTrade(symbol, direction, price, tf, score, price * 0.015, defaultLeverage, defaultCapital)}
+                                                    />
+                                                </div>
+                                            ) : masterSignals.length === 0 ? (
                                                 <div className="flex flex-col items-center justify-center h-full opacity-30 text-center p-8 gap-4 bg-bg-panel">
                                                     {isMasterRunning ? (
                                                         <div className="flex flex-col items-center gap-3">
@@ -2009,13 +2179,6 @@ const App: React.FC = () => {
                                                                 />
                                                             </div>
                                                         </div>
-                                                    ) : masterViewMode === 'CANDLE' ? (
-                                                        <div className="flex flex-col h-full min-h-0">
-                                                            <CandlePatternPanel
-                                                                onSelectSymbol={(symbol, tf) => handleOpenSymbol(symbol, tf)}
-                                                                onAddTrade={(symbol, direction, price, tf, score) => addTrade(symbol, direction, price, tf, score, price * 0.015, defaultLeverage, defaultCapital)}
-                                                            />
-                                                        </div>
                                                     ) : masterViewMode === 'MATRIX' ? (
                                                         <div className="flex flex-col animate-fade-in">
                                                             <div className="grid grid-cols-[1fr_auto_auto_auto_auto_auto] gap-x-3 px-4 py-2 bg-bg border-b border-border-strong sticky top-0 z-10">
@@ -2052,11 +2215,24 @@ const App: React.FC = () => {
                                                                                 </span>
                                                                             )}
                                                                         </div>
-                                                                        <div className="flex items-center gap-1.5">
+                                                                        <div className="flex items-center gap-1.5 flex-wrap">
                                                                             <span className={`text-[11px] font-bold ${sig.direction === 'BUY' ? 'text-green' : 'text-red'}`}>
                                                                                 {sig.direction === 'BUY' ? '▲ LONG' : '▼ SHORT'}
                                                                             </span>
                                                                             <span className="text-[11px] text-text-muted font-mono">${sig.price < 1 ? sig.price.toFixed(4) : sig.price.toFixed(2)}</span>
+                                                                            {(() => {
+                                                                                const cap = getMarketCap(sig.symbol);
+                                                                                const rank = mktCapRanks.find(r => r.binanceSymbol === sig.symbol)?.rank;
+                                                                                if (!cap) return null;
+                                                                                const fmt = cap >= 1e9
+                                                                                    ? `$${(cap / 1e9).toFixed(1)}B`
+                                                                                    : `$${(cap / 1e6).toFixed(0)}M`;
+                                                                                return (
+                                                                                    <span className="text-[10px] font-mono px-1 rounded" style={{ color: '#C6FF00', background: '#C6FF0012', border: '1px solid #C6FF0025' }}>
+                                                                                        {rank ? `#${rank} ` : ''}{fmt}
+                                                                                    </span>
+                                                                                );
+                                                                            })()}
                                                                         </div>
                                                                     </div>
                                                                     {['15m', '1h', '4h', '1d'].map(tf => {
@@ -2361,6 +2537,16 @@ const App: React.FC = () => {
                                             onViewChart={(trade) => {
                                                 handleOpenSymbol(trade.symbol, trade.timeframe);
                                             }}
+                                        />
+                                    </div>
+                                )}
+
+                                {/* BOUNCES TAB — Candle Patterns + S/R Scanner dedicado */}
+                                {sidebarTab === 'BOUNCES' && (
+                                    <div className="flex flex-col h-full min-h-0 animate-fade-in">
+                                        <CandlePatternPanel
+                                            onSelectSymbol={(symbol, tf) => handleOpenSymbol(symbol, tf)}
+                                            onAddTrade={(symbol, direction, price, tf, score) => addTrade(symbol, direction, price, tf, score, price * 0.015, defaultLeverage, defaultCapital)}
                                         />
                                     </div>
                                 )}

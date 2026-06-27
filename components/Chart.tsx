@@ -27,8 +27,12 @@ import {
     calculateEMA,
     calculateStochasticRSI,
     calculateVolumeSMA,
-    calculateOBV
+    calculateOBV,
+    calculateSRZones,
+    SRZone,
 } from '../utils/indicators';
+import { SRZonePlugin, DEFAULT_ZONE_STYLE, type ZoneStyle } from './SRZonePlugin';
+import MTFMiniChart from './MTFMiniChart';
 import { TradeResult } from '../utils/signals';
 import { TrackedTrade } from '../hooks/useTrackedTrades';
 import { IPriceLine } from 'lightweight-charts';
@@ -68,6 +72,10 @@ interface ChartProps {
     championMarkers?: ChampionChartMarker[];
     showTradeLines?: boolean;
     swingLevels?: SwingLevel[];
+    // Multi-Timeframe mode: substitui o mainPanel esquerdo por 3 mini-charts empilhados
+    mtfMode?: boolean;
+    mtfTFs?: [string, string, string];
+    onMtfTFChange?: (index: number, tf: string) => void;
 }
 
 // Cores das linhas de trade — mais visíveis
@@ -77,7 +85,7 @@ const TRADE_LINE_COLORS = {
     tp:    { color: 'rgba(8, 153, 129, 0.9)',   lineStyle: 2 as const, lineWidth: 2 as const },
 };
 
-const DEFAULT_PANE_HEIGHT = 120;
+const DEFAULT_PANE_HEIGHT = 100;
 
 const COLORS = {
     BG: '#0a0b0d',
@@ -98,13 +106,14 @@ const Chart: React.FC<ChartProps> = ({
     backtestTrades, drawingTool = 'NONE', onDrawingComplete = () => {},
     openTrades = [], closedTrades = [], onUpdateTrade, splitView = false,
     focusTimestamp, championMarkers = [], showTradeLines = true, swingLevels = [],
+    mtfMode = false, mtfTFs = ['15m', '1h', '4h'], onMtfTFChange,
 }) => {
     const [mainChartHeight, setMainChartHeight] = useState<number>(() => {
-        try { const v = parseInt(localStorage.getItem('ziii_mainChartH') ?? ''); return isFinite(v) && v > 100 ? v : 450; } catch { return 450; }
+        try { const v = parseInt(localStorage.getItem('ziii_mainChartH') ?? ''); return isFinite(v) && v > 100 ? v : 380; } catch { return 380; }
     });
     const [showTradeMarkers, setShowTradeMarkers] = useState(true);
     const [paneHeights, setPaneHeights] = useState<Record<string, number>>(() => {
-        const defaults = { 'Didi': DEFAULT_PANE_HEIGHT, 'ADX': DEFAULT_PANE_HEIGHT, 'RSI': DEFAULT_PANE_HEIGHT, 'TRIX': DEFAULT_PANE_HEIGHT, 'STOCH': DEFAULT_PANE_HEIGHT, 'OBV': DEFAULT_PANE_HEIGHT };
+        const defaults = { 'Didi': DEFAULT_PANE_HEIGHT, 'ADX': DEFAULT_PANE_HEIGHT, 'RSI': DEFAULT_PANE_HEIGHT, 'TRIX': DEFAULT_PANE_HEIGHT, 'STOCH': DEFAULT_PANE_HEIGHT, 'OBV': DEFAULT_PANE_HEIGHT, 'BB': DEFAULT_PANE_HEIGHT, 'EMA20': DEFAULT_PANE_HEIGHT, 'EMA50': DEFAULT_PANE_HEIGHT };
         try { return { ...defaults, ...JSON.parse(localStorage.getItem('ziii_paneH') ?? '{}') }; } catch { return defaults; }
     });
     const [drawStart, setDrawStart] = useState<{ time: any, price: number, x: number, y: number } | null>(null);
@@ -122,6 +131,9 @@ const Chart: React.FC<ChartProps> = ({
     const [volData, setVolData] = useState<VolumeData[]>([]);
     const [isTransitioning, setIsTransitioning] = useState(false);
     const [candleCountdown, setCandleCountdown] = useState<string>('--:--');
+    const [hoveredCandle, setHoveredCandle] = useState<{
+        volume: number; volUsd: number; change: number; x: number; isUp: boolean;
+    } | null>(null);
 
     const MaximizeIcon = () => <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" /></svg>;
     const MinimizeIcon = () => <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M10 14l-7 7" /></svg>;
@@ -169,6 +181,14 @@ const Chart: React.FC<ChartProps> = ({
     // Rastreia se os dados atuais são de uma carga inicial (símbolo/intervalo mudou)
     const isInitialLoadRef = useRef(true);
     const prevSymbolIntervalRef = useRef(`${symbol}_${interval}`);
+    // Rastreia se o usuário está na borda direita (para auto-scroll no WS live)
+    const isAtRightEdgeRef = useRef(true);
+    // Plugin de zonas S/R (lightweight-charts ISeriesPrimitive)
+    const srZonePluginRef = useRef<SRZonePlugin | null>(null);
+    const [activeZones, setActiveZones] = useState<SRZone[]>([]);
+    const [insideZone, setInsideZone] = useState<SRZone | null>(null);
+    const [zoneStyle, setZoneStyle] = useState<ZoneStyle>({ ...DEFAULT_ZONE_STYLE });
+    const [showZoneSettings, setShowZoneSettings] = useState(false);
 
     // ── FIX #1: Refs para drawingTool/drawStart/data — lidos dentro dos handlers
     // sem precisar de deps no useEffect do chart, evitando recriação do chart
@@ -176,10 +196,12 @@ const Chart: React.FC<ChartProps> = ({
     const drawStartRef = useRef(drawStart);
     const onDrawingCompleteRef = useRef(onDrawingComplete);
     const dataRef = useRef(data);
+    const volDataRef = useRef(volData);
     useEffect(() => { drawingToolRef.current = drawingTool; }, [drawingTool]);
     useEffect(() => { drawStartRef.current = drawStart; }, [drawStart]);
     useEffect(() => { onDrawingCompleteRef.current = onDrawingComplete; }, [onDrawingComplete]);
     useEffect(() => { dataRef.current = data; }, [data]);
+    useEffect(() => { volDataRef.current = volData; }, [volData]);
 
     const updateOverlayCoords = useCallback(() => {
         if (!mainChartRef.current || !candleSeriesRef.current) return;
@@ -301,9 +323,18 @@ const Chart: React.FC<ChartProps> = ({
         if (prevSymbolIntervalRef.current !== key) {
             isInitialLoadRef.current = true;
             prevSymbolIntervalRef.current = key;
+            // Detach plugin ao trocar símbolo/TF para evitar zonas antigas
+            if (srZonePluginRef.current && candleSeriesRef.current) {
+                try { (candleSeriesRef.current as any).detachPrimitive(srZonePluginRef.current); } catch {}
+                srZonePluginRef.current = null;
+            }
+            setActiveZones([]);
+            setInsideZone(null);
         }
+        // Não limpa os dados antigos — mantém o gráfico visível enquanto os novos carregam.
+        // Isso elimina o flash de tela branca na troca de TF/símbolo.
+        // Os dados antigos ficam visíveis com dim (opacity via CSS no container).
         setIsTransitioning(true);
-        setData([]); setVolData([]);
 
         const loadData = async () => {
             try {
@@ -331,7 +362,14 @@ const Chart: React.FC<ChartProps> = ({
                         if (prev.length === 0) return [newCandle];
                         const last = prev[prev.length - 1];
                         if (newCandle.time >= last.time) {
-                            if (Math.abs(newCandle.time - last.time) < 1) {
+                            const isNew = Math.abs(newCandle.time - last.time) >= 1;
+                            // Auto-scroll se o usuário está na borda direita (comportamento TradingView)
+                            if (isNew && isAtRightEdgeRef.current && mainChartRef.current) {
+                                requestAnimationFrame(() => {
+                                    mainChartRef.current?.timeScale().scrollToRealTime();
+                                });
+                            }
+                            if (!isNew) {
                                 const copy = [...prev]; copy[prev.length - 1] = newCandle; return copy;
                             } else { return [...prev, newCandle]; }
                         }
@@ -483,7 +521,25 @@ const Chart: React.FC<ChartProps> = ({
             }
         });
 
+        // Hover: mostra volume em $ da candle sob o cursor
+        chart.subscribeCrosshairMove((param) => {
+            if (!param.point || !param.time) { setHoveredCandle(null); return; }
+            const d = dataRef.current;
+            const t = param.time as number;
+            const candle = d.find(c => c.time === t);
+            if (!candle) { setHoveredCandle(null); return; }
+            const volume = candle.volume ?? 0;
+            setHoveredCandle({
+                volume,
+                volUsd: volume * candle.close,
+                change: candle.open !== 0 ? ((candle.close - candle.open) / candle.open) * 100 : 0,
+                x: param.point.x,
+                isUp: candle.close >= candle.open,
+            });
+        });
+
         return () => {
+            setHoveredCandle(null);
             resizeObserver.disconnect();
             ts.unsubscribeVisibleLogicalRangeChange(updateOverlayCoords);
             tradeLinesRef.current.clear();
@@ -809,28 +865,17 @@ const Chart: React.FC<ChartProps> = ({
             ].filter(s => s.chart !== null) as { chart: IChartApi; series: ISeriesApi<any> | null }[];
             const activeSubs = subMap.map(s => s.chart);
             const allCharts = [main, ...activeSubs];
+            // Sync UNIDIRECIONAL: main → subs apenas.
+            // Subs NUNCA chamam setVisibleRange no main — isso quebraria o drag do usuário
+            // porque os eventos dos subs disparam via RAF (depois do syncing já ser false).
             const handleMainScroll = (range: any) => {
-                if (!range) return;
+                if (!range || !range.from || !range.to) return;
                 activeSubs.forEach(sub => {
-                    const cur = sub.timeScale().getVisibleLogicalRange();
-                    if (!cur || cur.from !== range.from || cur.to !== range.to) sub.timeScale().setVisibleLogicalRange(range);
+                    try { sub.timeScale().setVisibleRange(range); } catch {}
                 });
             };
-            const subScrollHandlers = subMap.map(({ chart: sub }) => {
-                const handler = (range: any) => {
-                    if (!range) return;
-                    const mainRange = main.timeScale().getVisibleLogicalRange();
-                    if (!mainRange || mainRange.from !== range.from || mainRange.to !== range.to) {
-                        main.timeScale().setVisibleLogicalRange(range);
-                        activeSubs.forEach(other => {
-                            if (other === sub) return;
-                            const cur = other.timeScale().getVisibleLogicalRange();
-                            if (!cur || cur.from !== range.from || cur.to !== range.to) other.timeScale().setVisibleLogicalRange(range);
-                        });
-                    }
-                };
-                return { sub, handler };
-            });
+            // Array vazio — subs não têm handlers de scroll
+            const subScrollHandlers: { sub: IChartApi; handler: (r: any) => void }[] = [];
             const crosshairHandlers = allCharts.map((sourceChart) => {
                 const handler = (param: any) => {
                     allCharts.forEach(targetChart => {
@@ -842,12 +887,21 @@ const Chart: React.FC<ChartProps> = ({
                 };
                 return { chart: sourceChart, handler };
             });
-            main.timeScale().subscribeVisibleLogicalRangeChange(handleMainScroll);
-            subScrollHandlers.forEach(({ sub, handler }) => sub.timeScale().subscribeVisibleLogicalRangeChange(handler));
+            // Rastreia borda direita via logical range (ok usar índice aqui — só para auto-scroll)
+            const edgeTracker = (range: any) => {
+                if (!range) return;
+                const n = dataRef.current.length;
+                isAtRightEdgeRef.current = range.to >= n - 3;
+            };
+            main.timeScale().subscribeVisibleLogicalRangeChange(edgeTracker);
+            // Sincroniza scroll via TIME range para alinhamento correto dos indicadores
+            main.timeScale().subscribeVisibleTimeRangeChange(handleMainScroll);
+            subScrollHandlers.forEach(({ sub, handler }) => sub.timeScale().subscribeVisibleTimeRangeChange(handler));
             crosshairHandlers.forEach(({ chart, handler }) => chart.subscribeCrosshairMove(handler));
             (window as any).__chartCleanup = () => {
-                main.timeScale().unsubscribeVisibleLogicalRangeChange(handleMainScroll);
-                subScrollHandlers.forEach(({ sub, handler }) => sub.timeScale().unsubscribeVisibleLogicalRangeChange(handler));
+                main.timeScale().unsubscribeVisibleLogicalRangeChange(edgeTracker);
+                main.timeScale().unsubscribeVisibleTimeRangeChange(handleMainScroll);
+                subScrollHandlers.forEach(({ sub, handler }) => sub.timeScale().unsubscribeVisibleTimeRangeChange(handler));
                 crosshairHandlers.forEach(({ chart, handler }) => chart.unsubscribeCrosshairMove(handler));
             };
         }, 100);
@@ -864,12 +918,48 @@ const Chart: React.FC<ChartProps> = ({
             const validData = data.filter(d => !isNaN(d.open) && !isNaN(d.close));
             if (validData.length > 0) {
                 candleSeriesRef.current.setData(validData as unknown as CandlestickData<UTCTimestamp>[]);
-                // Auto-fit na carga inicial do símbolo/intervalo
+                // Posiciona como TradingView: últimas 150 candles + margem direita
                 if (isInitialLoadRef.current && mainChartRef.current) {
-                    mainChartRef.current.timeScale().fitContent();
+                    const n = validData.length;
+                    const VISIBLE = 150;
+                    if (n >= VISIBLE) {
+                        // Histórico suficiente: mostra as últimas 150 candles
+                        mainChartRef.current.timeScale().setVisibleLogicalRange({
+                            from: n - VISIBLE,
+                            to: n + 8,
+                        });
+                    } else {
+                        // Poucas candles (moeda recente): encaixa tudo + margem à direita de ~15%
+                        mainChartRef.current.timeScale().fitContent();
+                        requestAnimationFrame(() => {
+                            if (!mainChartRef.current) return;
+                            const r = mainChartRef.current.timeScale().getVisibleLogicalRange();
+                            if (r) {
+                                const margin = Math.max((r.to - r.from) * 0.15, 5);
+                                mainChartRef.current.timeScale().setVisibleLogicalRange({
+                                    from: r.from,
+                                    to: r.to + margin,
+                                });
+                            }
+                        });
+                    }
+                    isAtRightEdgeRef.current = true;
                     isInitialLoadRef.current = false;
                 }
             }
+        }
+        // ── ZONAS S/R ─────────────────────────────────────────────────────────────
+        if (candleSeriesRef.current && data.length >= 20) {
+            const zones = calculateSRZones(data, 6);
+            if (!srZonePluginRef.current) {
+                srZonePluginRef.current = new SRZonePlugin(zones, zoneStyle);
+                try { (candleSeriesRef.current as any).attachPrimitive(srZonePluginRef.current); } catch {}
+            } else {
+                srZonePluginRef.current.updateZones(zones);
+            }
+            setActiveZones(zones);
+            const cur = data[data.length - 1].close;
+            setInsideZone(zones.find(z => cur >= z.bottom && cur <= z.top) ?? null);
         }
         if (volumeSeriesRef.current && indicatorsData) {
             const volSMA = indicatorsData.volSMA;
@@ -906,8 +996,8 @@ const Chart: React.FC<ChartProps> = ({
             diMinusSeriesRef.current?.setData(safeData(indicatorsData.adx.ndi) as unknown as ILineData<UTCTimestamp>[]);
         }
         if (visibleIndicators.has('Didi')  && didiShortRef.current    && indicatorsData.didi) {
-            didiShortRef.current.setData(safeData(indicatorsData.didi.short) as unknown as ILineData<UTCTimestamp>[]);
-            didiLongRef.current?.setData(safeData(indicatorsData.didi.long) as unknown as ILineData<UTCTimestamp>[]);
+            didiShortRef.current.setData(safeData(indicatorsData.didi.pctShort) as unknown as ILineData<UTCTimestamp>[]);
+            didiLongRef.current?.setData(safeData(indicatorsData.didi.pctLong) as unknown as ILineData<UTCTimestamp>[]);
         }
         if (visibleIndicators.has('TRIX')  && trixLineRef.current     && indicatorsData.trix) {
             trixLineRef.current.setData(safeData(indicatorsData.trix.trix) as unknown as ILineData<UTCTimestamp>[]);
@@ -986,6 +1076,168 @@ const Chart: React.FC<ChartProps> = ({
                 <span className="text-[11px] font-black text-accent font-mono tracking-tight">{candleCountdown}</span>
                 <span className="text-[11px] text-text-muted">{interval}</span>
             </div>
+
+            {/* Badge: preço dentro de zona S/R */}
+            {insideZone && !hoveredCandle && (
+                <div className="absolute top-2 left-1/2 -translate-x-1/2 z-25 pointer-events-none">
+                    <div
+                        className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[10px] font-black uppercase tracking-wide shadow-lg backdrop-blur-sm"
+                        style={{
+                            background: insideZone.type === 'SUPPLY'
+                                ? 'rgba(242,54,69,0.18)' : 'rgba(8,153,129,0.18)',
+                            border: `1px solid ${insideZone.type === 'SUPPLY' ? 'rgba(242,54,69,0.55)' : 'rgba(8,153,129,0.55)'}`,
+                            color:  insideZone.type === 'SUPPLY' ? '#F23645' : '#089981',
+                        }}
+                    >
+                        <span style={{ fontSize: 9 }}>⚡</span>
+                        {insideZone.type === 'SUPPLY' ? 'DENTRO DA OFERTA' : 'DENTRO DA DEMANDA'}
+                        <span style={{ opacity: 0.7, fontSize: 9 }}>({insideZone.touches}× testada)</span>
+                    </div>
+                </div>
+            )}
+
+            {/* Botão configuração zonas S/R + painel */}
+            {activeZones.length > 0 && (
+                <div className="absolute top-2 right-2 z-30">
+                    <button
+                        onClick={() => setShowZoneSettings(v => !v)}
+                        title="Configurar zonas S/R"
+                        className="flex items-center gap-1 px-2 py-1 rounded text-[9px] font-black uppercase transition-all"
+                        style={{
+                            background: showZoneSettings ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.05)',
+                            border: '1px solid rgba(255,255,255,0.12)',
+                            color: 'var(--text-dim)',
+                        }}
+                    >
+                        ⚙ ZONAS
+                    </button>
+
+                    {showZoneSettings && (
+                        <div
+                            className="absolute right-0 top-7 rounded-lg shadow-2xl p-3 flex flex-col gap-3 min-w-[200px]"
+                            style={{ background: 'var(--bg-card)', border: '1px solid var(--border-strong)', zIndex: 50 }}
+                        >
+                            <div className="text-[9px] font-black uppercase text-text-dim tracking-widest mb-1">Aparência das Zonas</div>
+
+                            {/* Cor Oferta */}
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="text-[10px] text-[#F23645] font-bold">OFERTA</span>
+                                <input
+                                    type="color"
+                                    value={zoneStyle.supplyColor}
+                                    onChange={e => {
+                                        const newStyle = { ...zoneStyle, supplyColor: e.target.value };
+                                        setZoneStyle(newStyle);
+                                        srZonePluginRef.current?.updateStyle(newStyle);
+                                    }}
+                                    className="w-8 h-6 rounded cursor-pointer border-0"
+                                    style={{ background: 'transparent' }}
+                                />
+                            </div>
+
+                            {/* Cor Demanda */}
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="text-[10px] text-[#089981] font-bold">DEMANDA</span>
+                                <input
+                                    type="color"
+                                    value={zoneStyle.demandColor}
+                                    onChange={e => {
+                                        const newStyle = { ...zoneStyle, demandColor: e.target.value };
+                                        setZoneStyle(newStyle);
+                                        srZonePluginRef.current?.updateStyle(newStyle);
+                                    }}
+                                    className="w-8 h-6 rounded cursor-pointer border-0"
+                                    style={{ background: 'transparent' }}
+                                />
+                            </div>
+
+                            {/* Transparência fill */}
+                            <div className="flex flex-col gap-1">
+                                <div className="flex justify-between">
+                                    <span className="text-[9px] text-text-dim">PREENCHIMENTO</span>
+                                    <span className="text-[9px] text-text-muted font-mono">{Math.round(zoneStyle.fillOpacity * 100)}%</span>
+                                </div>
+                                <input
+                                    type="range" min="1" max="30" step="1"
+                                    value={Math.round(zoneStyle.fillOpacity * 100)}
+                                    onChange={e => {
+                                        const newStyle = { ...zoneStyle, fillOpacity: Number(e.target.value) / 100 };
+                                        setZoneStyle(newStyle);
+                                        srZonePluginRef.current?.updateStyle(newStyle);
+                                    }}
+                                    className="w-full accent-blue-500 h-1"
+                                />
+                            </div>
+
+                            {/* Opacidade borda */}
+                            <div className="flex flex-col gap-1">
+                                <div className="flex justify-between">
+                                    <span className="text-[9px] text-text-dim">BORDA / LABEL</span>
+                                    <span className="text-[9px] text-text-muted font-mono">{Math.round(zoneStyle.borderOpacity * 100)}%</span>
+                                </div>
+                                <input
+                                    type="range" min="20" max="100" step="5"
+                                    value={Math.round(zoneStyle.borderOpacity * 100)}
+                                    onChange={e => {
+                                        const newStyle = { ...zoneStyle, borderOpacity: Number(e.target.value) / 100 };
+                                        setZoneStyle(newStyle);
+                                        srZonePluginRef.current?.updateStyle(newStyle);
+                                    }}
+                                    className="w-full accent-blue-500 h-1"
+                                />
+                            </div>
+
+                            {/* Reset */}
+                            <button
+                                onClick={() => {
+                                    setZoneStyle({ ...DEFAULT_ZONE_STYLE });
+                                    srZonePluginRef.current?.updateStyle(DEFAULT_ZONE_STYLE);
+                                }}
+                                className="text-[9px] text-text-dim hover:text-white transition-colors text-center py-0.5 rounded"
+                                style={{ border: '1px solid rgba(255,255,255,0.08)' }}
+                            >
+                                ↺ Resetar padrão
+                            </button>
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {/* Volume tooltip on candle hover */}
+            {hoveredCandle && (() => {
+                const fmtUsd = (v: number) =>
+                    v >= 1e9 ? `$${(v/1e9).toFixed(2)}B`
+                    : v >= 1e6 ? `$${(v/1e6).toFixed(2)}M`
+                    : v >= 1e3 ? `$${(v/1e3).toFixed(1)}K`
+                    : `$${v.toFixed(0)}`;
+                const fmtBase = (v: number) =>
+                    v >= 1e6 ? `${(v/1e6).toFixed(2)}M`
+                    : v >= 1e3 ? `${(v/1e3).toFixed(1)}K`
+                    : v.toFixed(4);
+                const cw = mainChartContainerRef.current?.clientWidth ?? 300;
+                const left = Math.min(Math.max(hoveredCandle.x - 56, 4), cw - 120);
+                const color = hoveredCandle.isUp ? '#C6FF00' : '#a47bff';
+                return (
+                    <div className="absolute top-2 z-25 pointer-events-none" style={{ left }}>
+                        <div className="bg-bg-surface/95 backdrop-blur-sm border border-border-strong rounded-lg shadow-2xl px-2.5 py-1.5 flex flex-col gap-0.5 min-w-[108px]"
+                            style={{ borderLeftColor: color, borderLeftWidth: 3 }}>
+                            <div className="flex items-center justify-between gap-3">
+                                <span className="text-[10px] text-text-muted font-bold uppercase tracking-wider">VOL $</span>
+                                <span className="text-[12px] font-black font-mono" style={{ color }}>{fmtUsd(hoveredCandle.volUsd)}</span>
+                            </div>
+                            <div className="flex items-center justify-between gap-3">
+                                <span className="text-[10px] text-text-muted font-bold uppercase tracking-wider">{symbol.replace('USDT','')}</span>
+                                <span className="text-[10px] font-mono text-text-muted">{fmtBase(hoveredCandle.volume)}</span>
+                            </div>
+                            <div className="border-t border-border-strong pt-0.5 mt-0.5 text-center">
+                                <span className="text-[11px] font-black font-mono" style={{ color: hoveredCandle.change >= 0 ? '#C6FF00' : '#f23645' }}>
+                                    {hoveredCandle.change >= 0 ? '+' : ''}{hoveredCandle.change.toFixed(2)}%
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+                );
+            })()}
 
             {/* HTML TradingView-style position overlays */}
             {(Object.entries(overlayCoords) as [string, OverlayCoord][]).map(([tradeId, coords]) => {
@@ -1097,7 +1349,7 @@ const Chart: React.FC<ChartProps> = ({
     const indicatorPanes = (
         <div className={`flex flex-col gap-2 overflow-y-auto custom-scrollbar pr-1 ${splitView ? 'h-full' : isMainMaximized ? 'hidden' : (maximizedPane ? 'h-full' : 'flex-1')}`}
             style={splitView ? { width: '40%', minWidth: 180 } : {}}>
-            {renderPane('Didi',  'Agulhada Didi',            didiChartContainerRef)}
+            {renderPane('Didi',  'Agulhada Didi (%)',         didiChartContainerRef)}
             {renderPane('ADX',   'ADX (14)',                  adxChartContainerRef)}
             {renderPane('STOCH', 'STOCH RSI (14, 14, 3, 3)', stochChartContainerRef)}
             {renderPane('TRIX',  'TRIX (9, 4)',               trixChartContainerRef)}
@@ -1107,15 +1359,41 @@ const Chart: React.FC<ChartProps> = ({
     );
 
     return (
-        <div className={`h-full bg-bg-panel p-1 relative ${splitView ? 'flex flex-row gap-1' : 'flex flex-col gap-2'}`} ref={containerRef}>
+        <div
+            className={`h-full bg-bg-panel p-1 relative ${splitView ? 'flex flex-row gap-1' : 'flex flex-col gap-2'}`}
+            ref={containerRef}
+            style={{ opacity: isTransitioning ? 0.55 : 1, transition: 'opacity 180ms ease' }}
+        >
+            {/* Barra de carregamento fina — não cobre o gráfico, apenas sinaliza */}
             {isTransitioning && (
-                <div className="absolute inset-0 bg-bg-panel z-30 flex items-center justify-center pointer-events-none">
-                    <div className="w-5 h-5 border-2 border-border-strong border-t-tvBlue rounded-full animate-spin opacity-60" />
+                <div className="absolute top-0 inset-x-0 z-40 h-[2px] overflow-hidden pointer-events-none rounded-t">
+                    <div
+                        className="h-full"
+                        style={{
+                            background: 'linear-gradient(90deg, transparent 0%, #2962FF 40%, #4dd7e0 60%, transparent 100%)',
+                            animation: 'chartLoadBar 1.1s ease-in-out infinite',
+                            width: '60%',
+                        }}
+                    />
                 </div>
             )}
             {splitView ? (
                 <>
-                    {mainPanel}
+                    {/* Lado esquerdo: MTF (3 TFs) ou gráfico principal normal */}
+                    {mtfMode ? (
+                        <div className="flex flex-col gap-1 flex-1 min-h-0 min-w-0 p-1">
+                            {([0, 1, 2] as const).map(i => (
+                                <div key={i} className="flex-1 min-h-0">
+                                    <MTFMiniChart
+                                        symbol={symbol}
+                                        tf={mtfTFs[i]}
+                                        onChangeTF={tf => onMtfTFChange?.(i, tf)}
+                                        index={i}
+                                    />
+                                </div>
+                            ))}
+                        </div>
+                    ) : mainPanel}
                     <div className="w-1.5 bg-bg-panel hover:bg-[#C6FF00] cursor-col-resize shrink-0 flex items-center justify-center transition-colors group z-20" title="Divisor">
                         <div className="h-10 w-0.5 bg-bg-active group-hover:bg-[#C6FF00] rounded-full transition-colors" />
                     </div>

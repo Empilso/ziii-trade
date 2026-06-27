@@ -44,11 +44,36 @@ export interface OrderBookPressure {
 
 // --- SECTOR MAPPING (Enterprise Data) ---
 const SECTOR_MAP: Record<string, Ticker24h['sector']> = {
+    // AI
     'FET': 'AI', 'AGIX': 'AI', 'NEAR': 'AI', 'RNDR': 'AI', 'OCEAN': 'AI', 'WLD': 'AI',
+    'TAO': 'AI', 'ARKM': 'AI', 'GRT': 'AI', 'NMR': 'AI', 'AIOZ': 'AI', 'IO': 'AI',
+    'ATH': 'AI', 'COOKIE': 'AI', 'KAS': 'AI', 'CTXC': 'AI', 'ORAI': 'AI', 'ALT': 'AI',
+    'TURBO': 'AI', 'VIRTUAL': 'AI', 'GRASS': 'AI', 'OLAS': 'AI', 'PROMPT': 'AI',
+    // DEFI
     'UNI': 'DEFI', 'AAVE': 'DEFI', 'MKR': 'DEFI', 'CRV': 'DEFI', 'COMP': 'DEFI', 'JUP': 'DEFI',
-    'BTC': 'L1', 'ETH': 'L1', 'SOL': 'L1', 'ADA': 'L1', 'AVAX': 'L1', 'DOT': 'L1', 'SUI': 'L1', 'SEI': 'L1',
+    'SUSHI': 'DEFI', '1INCH': 'DEFI', 'DYDX': 'DEFI', 'GMX': 'DEFI', 'SNX': 'DEFI', 'YFI': 'DEFI',
+    'BAL': 'DEFI', 'PENDLE': 'DEFI', 'CAKE': 'DEFI', 'RDNT': 'DEFI', 'RUNE': 'DEFI', 'OSMO': 'DEFI',
+    'INJ': 'DEFI', 'PYTH': 'DEFI', 'JTO': 'DEFI', 'RAY': 'DEFI', 'DRIFT': 'DEFI', 'ONDO': 'DEFI',
+    'ENA': 'DEFI', 'ETHFI': 'DEFI', 'EIGEN': 'DEFI', 'PAXG': 'DEFI', 'LIDO': 'DEFI',
+    'LDO': 'DEFI', 'RPL': 'DEFI', 'ANKR': 'DEFI', 'SSV': 'DEFI', 'CVX': 'DEFI',
+    // L1
+    'BTC': 'L1', 'ETH': 'L1', 'SOL': 'L1', 'ADA': 'L1', 'AVAX': 'L1', 'DOT': 'L1',
+    'SUI': 'L1', 'SEI': 'L1', 'APT': 'L1', 'ALGO': 'L1', 'ATOM': 'L1', 'FTM': 'L1',
+    'MATIC': 'L1', 'XRP': 'L1', 'BNB': 'L1', 'HBAR': 'L1', 'TRX': 'L1', 'XLM': 'L1',
+    'EGLD': 'L1', 'LUNA': 'L1', 'LUNC': 'L1', 'KAVA': 'L1', 'ONE': 'L1', 'CELO': 'L1',
+    'ARB': 'L1', 'OP': 'L1', 'STRK': 'L1', 'ZK': 'L1', 'MANTA': 'L1', 'BLAST': 'L1',
+    'METIS': 'L1', 'BOBA': 'L1', 'SCROLL': 'L1', 'LINEA': 'L1', 'BASE': 'L1',
+    'TON': 'L1', 'IOTA': 'L1', 'CORE': 'L1', 'FIL': 'L1', 'ICP': 'L1', 'FLOW': 'L1',
+    // GAMING
     'GALA': 'GAMING', 'SAND': 'GAMING', 'MANA': 'GAMING', 'AXS': 'GAMING', 'IMX': 'GAMING', 'PIXEL': 'GAMING',
-    'DOGE': 'MEME', 'SHIB': 'MEME', 'PEPE': 'MEME', 'WIF': 'MEME', 'FLOKI': 'MEME', 'BONK': 'MEME'
+    'BEAM': 'GAMING', 'ILV': 'GAMING', 'MAGIC': 'GAMING', 'YGG': 'GAMING', 'PYR': 'GAMING', 'PRIME': 'GAMING',
+    'RON': 'GAMING', 'SLP': 'GAMING', 'GMT': 'GAMING', 'GST': 'GAMING', 'ATLAS': 'GAMING', 'POLIS': 'GAMING',
+    'WILDER': 'GAMING', 'UFO': 'GAMING', 'NAKA': 'GAMING', 'GHST': 'GAMING', 'ENJ': 'GAMING',
+    // MEME
+    'DOGE': 'MEME', 'SHIB': 'MEME', 'PEPE': 'MEME', 'WIF': 'MEME', 'FLOKI': 'MEME', 'BONK': 'MEME',
+    'BOME': 'MEME', 'MEW': 'MEME', 'POPCAT': 'MEME', 'NEIRO': 'MEME', 'DOGS': 'MEME', 'HMSTR': 'MEME',
+    'BRETT': 'MEME', 'MOG': 'MEME', 'BABYDOGE': 'MEME', 'SAMO': 'MEME', 'MYRO': 'MEME', 'BODEN': 'MEME',
+    'COQ': 'MEME', 'AIDOGE': 'MEME', 'WOJAK': 'MEME', 'LADYS': 'MEME', 'TOSHI': 'MEME', 'FRIEND': 'MEME',
 };
 
 const getSector = (symbol: string): Ticker24h['sector'] => {

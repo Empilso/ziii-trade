@@ -19,6 +19,8 @@ export interface DidiIndexData {
   long: LineData[];  // ml (SMA20 - SMA8)
   rawShort: number[]; // For internal calculation
   rawLong: number[]; // For internal calculation
+  pctShort: LineData[]; // normalized % of SMA8 — use this for display
+  pctLong: LineData[];  // normalized % of SMA8 — use this for display
 }
 
 export interface ADXData {
@@ -222,33 +224,39 @@ export const calculateDidiIndex = (data: CandleData[]): DidiIndexData => {
   
   const shortLineData: LineData[] = [];
   const longLineData: LineData[] = [];
-  
+  const pctShortData: LineData[] = [];
+  const pctLongData: LineData[] = [];
+
   const mcValues: number[] = new Array(data.length).fill(NaN);
   const mlValues: number[] = new Array(data.length).fill(NaN);
 
-  if (data.length < periodLong) return { short: [], long: [], rawShort: [], rawLong: [] };
+  if (data.length < periodLong) return { short: [], long: [], rawShort: [], rawLong: [], pctShort: [], pctLong: [] };
 
   const smaRef = calculateSMA(data, periodRef);
   const smaShort = calculateSMA(data, periodShort);
   const smaLong = calculateSMA(data, periodLong);
 
   for (let i = periodLong; i < data.length; i++) {
-      if (isNaN(smaRef[i]) || isNaN(smaShort[i]) || isNaN(smaLong[i])) continue;
+      if (isNaN(smaRef[i]) || isNaN(smaShort[i]) || isNaN(smaLong[i]) || smaRef[i] === 0) continue;
 
       const time = data[i].time;
-      
-      // Normalized: Subtracting the Reference SMA(8) makes it a zero-line oscillator
-      const mc = smaShort[i] - smaRef[i]; 
-      const ml = smaLong[i] - smaRef[i];  
-      
+
+      // Absolute difference (used for signal detection — do NOT change)
+      const mc = smaShort[i] - smaRef[i];
+      const ml = smaLong[i] - smaRef[i];
+
       mcValues[i] = mc;
       mlValues[i] = ml;
 
       shortLineData.push({ time, value: mc });
       longLineData.push({ time, value: ml });
+
+      // Percentage-normalized version for display (avoids raw USDT scale problem)
+      pctShortData.push({ time, value: (mc / smaRef[i]) * 100 });
+      pctLongData.push({ time, value: (ml / smaRef[i]) * 100 });
   }
 
-  return { short: shortLineData, long: longLineData, rawShort: mcValues, rawLong: mlValues };
+  return { short: shortLineData, long: longLineData, rawShort: mcValues, rawLong: mlValues, pctShort: pctShortData, pctLong: pctLongData };
 };
 
 // ADX - STRICT WILDER IMPLEMENTATION
@@ -604,4 +612,134 @@ export const calculateCVD = (candles: CandleData[]): CVDData => {
     const divergenceBearish = priceChange > 0 && cvdChange < 0; // preço subiu, mas vendedores acumularam
 
     return { cvd: cvdValues, delta: deltaValues, normalizedCVD, divergenceBullish, divergenceBearish };
+};
+
+// ── ZONAS DE SUPORTE / RESISTÊNCIA ───────────────────────────────────────────
+// Algoritmo: Williams Fractal → corpo do candle → zona com dimensão ATR-proporcional
+// Resultado: retângulos de demanda (suporte) e oferta (resistência) com score
+
+export interface SRZone {
+    top:       number;
+    bottom:    number;
+    type:      'DEMAND' | 'SUPPLY';  // DEMAND = suporte, SUPPLY = resistência
+    strength:  number;               // 0-100
+    touches:   number;               // retornos ao nível confirmados
+    startTime: number;               // timestamp UTC (seconds) de formação
+    isInside:  boolean;              // preço atual está dentro da zona
+}
+
+export const calculateSRZones = (data: CandleData[], maxZones = 6): SRZone[] => {
+    if (data.length < 20) return [];
+
+    // Lookback de 150 candles: suficiente para detectar zonas relevantes
+    // sem acumular pivots de períodos muito distantes (que criariam zonas enormes)
+    const lookback = Math.min(data.length, 150);
+    const recent = data.slice(-lookback);
+    const currentPrice = recent[recent.length - 1].close;
+
+    // ATR 14 (True Range Wilder)
+    let atrSum = 0;
+    const atrCount = Math.min(14, recent.length - 1);
+    for (let i = recent.length - atrCount; i < recent.length; i++) {
+        const c = recent[i], p = recent[i - 1];
+        atrSum += Math.max(c.high - c.low, Math.abs(c.high - p.close), Math.abs(c.low - p.close));
+    }
+    const atr = atrSum / atrCount;
+
+    // Encontra pivots Williams Fractal (5-candles)
+    const pivots: { i: number; price: number; type: 'TOP' | 'BOTTOM' }[] = [];
+    for (let i = 2; i < recent.length - 2; i++) {
+        const c = recent[i], p1 = recent[i - 1], p2 = recent[i - 2];
+        const n1 = recent[i + 1], n2 = recent[i + 2];
+        if (c.high > p1.high && c.high > p2.high && c.high > n1.high && c.high > n2.high)
+            pivots.push({ i, price: c.high, type: 'TOP' });
+        if (c.low < p1.low && c.low < p2.low && c.low < n1.low && c.low < n2.low)
+            pivots.push({ i, price: c.low, type: 'BOTTOM' });
+    }
+    if (pivots.length === 0) return [];
+
+    // Limita a altura máxima da zona para nunca cobrir mais de 1.5% do preço.
+    // Isso é crítico no 1D onde ATR pode ser 5-15% do preço — zonas gigantes
+    // empilhadas tornam o fill opaco e escondem as candles.
+    const maxZoneHeight = currentPrice * 0.015;
+    const halfATR = Math.min(atr * 0.5, maxZoneHeight * 0.8);
+    const minHeight = Math.min(atr * 0.25, maxZoneHeight * 0.3);
+    const rawZones: SRZone[] = [];
+
+    for (const p of pivots) {
+        const candle = recent[p.i];
+        const bodyTop = Math.max(candle.open, candle.close);
+        const bodyBot = Math.min(candle.open, candle.close);
+
+        let top: number, bottom: number;
+        if (p.type === 'TOP') {
+            top    = candle.high;
+            bottom = Math.max(bodyBot, bodyTop - halfATR);
+            if (top - bottom < minHeight) bottom = top - minHeight;
+        } else {
+            bottom = candle.low;
+            top    = Math.min(bodyTop, bodyBot + halfATR);
+            if (top - bottom < minHeight) top = bottom + minHeight;
+        }
+
+        // Contagem de toques desde a formação da zona
+        const margin = (top - bottom) * 0.6;
+        let touches = 0, inZone = false;
+        for (let j = p.i; j < recent.length; j++) {
+            const c = recent[j];
+            const enters = c.low <= top + margin && c.high >= bottom - margin;
+            if (enters && !inZone) { touches++; inZone = true; }
+            else if (!enters) inZone = false;
+        }
+
+        // Verifica se zona ainda está ativa (não foi claramente quebrada)
+        const last3 = recent.slice(-3);
+        const broken = p.type === 'TOP'
+            ? last3.filter(c => c.close > top * 1.012).length >= 2
+            : last3.filter(c => c.close < bottom * 0.988).length >= 2;
+        if (broken) continue;
+
+        // Score: toques (0-55) + recência (0-30) + base fixa (15)
+        const recency = 1 - (p.i / recent.length) * 0.65;
+        const strength = Math.min(100, Math.round(touches * 17 + recency * 30 + 15));
+        const isInside = currentPrice >= bottom && currentPrice <= top;
+
+        rawZones.push({
+            top, bottom,
+            type: p.type === 'TOP' ? 'SUPPLY' : 'DEMAND',
+            strength, touches, startTime: recent[p.i].time, isInside,
+        });
+    }
+
+    // Mescla zonas do mesmo tipo que se sobrepõem (dentro de 0.6 × ATR)
+    const mergeThreshold = atr * 0.6;
+    const merged: SRZone[] = [];
+    for (const zone of rawZones) {
+        const match = merged.find(m =>
+            m.type === zone.type &&
+            m.top >= zone.bottom - mergeThreshold &&
+            m.bottom <= zone.top + mergeThreshold
+        );
+        if (match) {
+            match.top      = Math.max(match.top, zone.top);
+            match.bottom   = Math.min(match.bottom, zone.bottom);
+            match.touches  = Math.max(match.touches, zone.touches);
+            match.strength = Math.min(100, Math.round((match.strength + zone.strength) * 0.58));
+            match.isInside = match.isInside || zone.isInside;
+        } else {
+            merged.push({ ...zone });
+        }
+    }
+
+    // Retorna até maxZones/2 zonas de supply + maxZones/2 de demand
+    // ordenadas por proximidade ao preço atual
+    const half = Math.floor(maxZones / 2);
+    const supplies = merged.filter(z => z.type === 'SUPPLY')
+        .sort((a, b) => a.bottom - b.bottom)
+        .slice(0, half + (maxZones % 2));
+    const demands = merged.filter(z => z.type === 'DEMAND')
+        .sort((a, b) => b.top - a.top)
+        .slice(0, half);
+
+    return [...supplies, ...demands];
 };
